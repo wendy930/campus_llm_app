@@ -57,15 +57,23 @@ def parse_moderation_payload(raw):
     """
     if not isinstance(raw, str):
         raise ModerationOutputError("invalid_json", "model output is not text")
-    start, end = raw.find("{"), raw.rfind("}")
-    if start < 0 or end < start:
-        raise ModerationOutputError("invalid_json", "no JSON object found")
+    text = raw.strip()
+    if not text:
+        raise ModerationOutputError("invalid_json", "empty model output")
     try:
-        obj = json.loads(raw[start:end + 1])
-    except (TypeError, ValueError) as exc:
-        raise ModerationOutputError("invalid_json", f"JSON decode failed: {exc}") from exc
+        obj = json.loads(text)
+    except ValueError:
+        # 兼容模型在 JSON 对象前后附带说明文字；若完整文本是合法 JSON 但根节点
+        # 非对象（如数组），则直接进入 schema_invalid，不用花括号切片绕过校验。
+        start, end = text.find("{"), text.rfind("}")
+        if start < 0 or end < start:
+            raise ModerationOutputError("invalid_json", "no JSON object found")
+        try:
+            obj = json.loads(text[start:end + 1])
+        except (TypeError, ValueError) as exc:
+            raise ModerationOutputError("invalid_json", f"JSON decode failed: {exc}") from exc
     if not isinstance(obj, dict):
-        raise ModerationOutputError("schema_invalid", "JSON root must be an object")
+        raise ModerationOutputError("schema_invalid", "JSON root must be a JSON object")
     missing = [key for key in REQUIRED_MODERATION_FIELDS if key not in obj]
     if missing:
         raise ModerationOutputError("schema_invalid", f"missing fields: {', '.join(missing)}")

@@ -214,7 +214,7 @@ class StructuredOutputValidationTests(unittest.TestCase):
         self.assertIsInstance(result["confidence"], float)
 
     def test_invalid_json_raises_invalid_json(self):
-        for raw in (None, "", "没有花括号", "{broken json}"):
+        for raw in (None, "", "   ", "没有花括号", "{broken json}"):
             with self.subTest(raw=raw):
                 with self.assertRaises(llm_client.ModerationOutputError) as ctx:
                     llm_client.parse_moderation_payload(raw)
@@ -235,6 +235,9 @@ class StructuredOutputValidationTests(unittest.TestCase):
             ("confidence nan", '{"label":"normal","confidence":NaN,"evidence":""}'),
             ("confidence inf", '{"label":"normal","confidence":Infinity,"evidence":""}'),
             ("evidence wrong type", {**valid, "evidence": ["原文"]}),
+            ("root is array", json.dumps([valid], ensure_ascii=False)),
+            ("root is string", json.dumps("normal", ensure_ascii=False)),
+            ("root is number", "123"),
         ]
         for name, payload in cases:
             raw = payload if isinstance(payload, str) else json.dumps(payload, ensure_ascii=False)
