@@ -15,6 +15,7 @@ import json
 import math
 import os
 import re
+import time
 import urllib.error
 import urllib.request
 
@@ -29,6 +30,8 @@ PROFILES = {
 EVIDENCE_PAT = re.compile(r"[\u4e00-\u9fa5]{2,8}(?:资料|答案|微信|论文|宿舍|身份证|手机号|住址)")
 ALLOWED_LABELS = frozenset({"normal", "ad", "abuse", "privacy"})
 REQUIRED_MODERATION_FIELDS = ("label", "confidence", "evidence")
+DEFAULT_MAX_RETRIES = 2
+DEFAULT_BACKOFF_BASE = 0.1
 
 
 class ModerationOutputError(ValueError):
@@ -100,27 +103,58 @@ def extract_evidence(text, label):
 
 
 class LLMClient:
-    def __init__(self, backend=None, base_url=None, model=None, api_key=None):
+    def __init__(self, backend=None, base_url=None, model=None, api_key=None,
+                 max_retries=None, backoff_base=None):
         self.backend = (backend or os.getenv("LLM_BACKEND", "mock")).lower()
         default_url, default_model = PROFILES.get(self.backend, PROFILES["mock"] if "mock" in PROFILES else PROFILES["local"])
         self.base_url = (base_url or os.getenv("LLM_BASE_URL") or default_url).rstrip("/")
         self.model = model or os.getenv("LLM_MODEL") or default_model
         self.api_key = api_key or os.getenv("LLM_API_KEY", "EMPTY")
+        self.max_retries = DEFAULT_MAX_RETRIES if max_retries is None else int(max_retries)
+        self.backoff_base = DEFAULT_BACKOFF_BASE if backoff_base is None else float(backoff_base)
+        if self.max_retries < 0:
+            raise ValueError("max_retries must be >= 0")
+        if not math.isfinite(self.backoff_base) or self.backoff_base < 0:
+            raise ValueError("backoff_base must be a finite number >= 0")
         self.calls = 0
+        self.last_chat_meta = {"degraded": False, "degrade_reason": None, "attempts": 0}
+        self.last_error = None
+
+    def _sleep_before_retry(self, retry_index):
+        """指数退避：retry_index 从 0 开始，依次等待 base、2*base、4*base..."""
+        delay = self.backoff_base * (2 ** retry_index)
+        if delay > 0:
+            time.sleep(delay)
 
     # ---------- 低层 ----------
     def chat(self, messages, temperature=0.2, max_tokens=512):
-        self.calls += 1
         if self.backend == "mock":
+            self.calls += 1
+            self.last_chat_meta = {"degraded": False, "degrade_reason": None, "attempts": 1}
+            self.last_error = None
             return self._mock(messages)
         payload = {"model": self.model, "messages": messages,
                    "temperature": temperature, "max_tokens": max_tokens}
-        try:
-            data = _post_json(f"{self.base_url}/chat/completions", payload, self.api_key)
-            return data["choices"][0]["message"]["content"]
-        except (urllib.error.URLError, TimeoutError, KeyError, ValueError):
-            # 线上模型不可用时自动降级, 保证课堂演示不中断
-            return self._mock(messages)
+        total_attempts = self.max_retries + 1
+        for attempt in range(total_attempts):
+            self.calls += 1
+            try:
+                data = _post_json(f"{self.base_url}/chat/completions", payload, self.api_key)
+                content = data["choices"][0]["message"]["content"]
+                if not isinstance(content, str):
+                    raise ValueError("model message content must be text")
+                self.last_chat_meta = {"degraded": False, "degrade_reason": None,
+                                       "attempts": attempt + 1}
+                self.last_error = None
+                return content
+            except (urllib.error.URLError, TimeoutError, KeyError, IndexError, TypeError, ValueError) as exc:
+                self.last_error = f"{type(exc).__name__}: {exc}"
+                if attempt < self.max_retries:
+                    self._sleep_before_retry(attempt)
+        # 重试耗尽：回退到当前离线规则后端，并保留降级原因供 moderate 输出标记。
+        self.last_chat_meta = {"degraded": True, "degrade_reason": "backend_unavailable",
+                               "attempts": total_attempts}
+        return self._mock(messages)
 
     def _mock(self, messages):
         """离线替身: 用规则模拟结构化输出, 便于无 GPU 环境跑通。"""
@@ -137,21 +171,66 @@ class LLMClient:
                            if EVIDENCE_PAT.search(text) else text[:8]})
 
     # ---------- 业务方法 ----------
+    @staticmethod
+    def _finalize_moderation(obj, text, degraded, degrade_reason, attempts):
+        label = obj["label"]
+        return {
+            "label": label,
+            "confidence": float(obj["confidence"]),
+            "evidence": extract_evidence(text, label),
+            "degraded": bool(degraded),
+            "degrade_reason": degrade_reason,
+            "attempts": int(attempts),
+        }
+
+    def _offline_moderation(self, text, reason, attempts):
+        """重试仍失败时使用离线规则生成结果，并显式标记降级。"""
+        messages = [
+            {"role": "system", "content": "离线规则审核"},
+            {"role": "user", "content": text},
+        ]
+        try:
+            obj = parse_moderation_payload(self._mock(messages))
+        except ModerationOutputError:
+            # 理论上规则替身始终合规；若被异常篡改，仍返回稳定结构且置信度为 0。
+            obj = {"label": "normal", "confidence": 0.0}
+        return self._finalize_moderation(obj, text, True, reason, attempts)
+
     def moderate(self, text):
-        """输出严格 JSON: label / confidence / evidence。"""
+        """输出稳定结构化审核结果，并在失败时重试、退避和离线降级。"""
         messages = [
             {"role": "system", "content": "你是校园社群内容审核员, 只输出 JSON, "
                                           "字段为 label(normal/ad/abuse/privacy), "
                                           "confidence(0-1), evidence(原文片段)。"},
             {"role": "user", "content": text},
         ]
-        raw = self.chat(messages)
-        try:
-            obj = parse_moderation_payload(raw)
-        except ModerationOutputError:
-            obj = {"label": "normal", "confidence": 0.0, "evidence": ""}
-        obj["evidence"] = extract_evidence(text, obj.get("label", "normal"))
-        return obj
+        total_attempts = 0
+        last_reason = None
+        for retry_index in range(self.max_retries + 1):
+            self.last_chat_meta = {"degraded": False, "degrade_reason": None, "attempts": 0}
+            raw = self.chat(messages)
+            meta = self.last_chat_meta
+            total_attempts += max(1, int(meta.get("attempts", 1)))
+            if meta.get("degraded"):
+                # chat 已耗尽传输重试并返回规则替身；仍按相同规则校验字段。
+                try:
+                    obj = parse_moderation_payload(raw)
+                except ModerationOutputError as exc:
+                    return self._offline_moderation(text, exc.code, total_attempts)
+                return self._finalize_moderation(obj, text, True,
+                                                 meta.get("degrade_reason") or "backend_unavailable",
+                                                 total_attempts)
+            try:
+                obj = parse_moderation_payload(raw)
+            except ModerationOutputError as exc:
+                last_reason = exc.code
+                if retry_index < self.max_retries:
+                    self._sleep_before_retry(retry_index)
+                    continue
+                break
+            return self._finalize_moderation(obj, text, False, None, total_attempts)
+        # 模型持续输出非法结构：转入离线规则降级，保留最后一次失败原因。
+        return self._offline_moderation(text, last_reason or "invalid_json", total_attempts)
 
     def explain(self, user_id, item_title, reason):
         """把推荐依据改写成一句面向用户的解释。"""
