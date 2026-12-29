@@ -1,8 +1,28 @@
 {
   "backend": "mock",
   "model": "Qwen2.5-7B-Instruct",
+  "n_samples": 200,
   "accuracy": 0.825,
   "macro_f1": 0.8091,
-  "evidence_in_text": "96/200",
-  "sec": 0.0
+  "evidence_in_text": "200/200",
+  "evidence_traceable": 200,
+  "evidence_rate": 1.0,
+  "degraded_count": 0,
+  "degraded_rate": 0.0,
+  "attempts_total": 200,
+  "sec": 0.0,
+  "baseline": {
+    "n_samples": 200,
+    "accuracy": 0.825,
+    "macro_f1": 0.8091,
+    "evidence_in_text": "96/200",
+    "evidence_traceable": 96,
+    "evidence_rate": 0.48
+  },
+  "delta": {
+    "accuracy": 0.0,
+    "macro_f1": 0.0,
+    "evidence_traceable": 104,
+    "evidence_rate": 0.52
+  }
 }

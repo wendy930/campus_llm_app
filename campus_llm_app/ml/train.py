@@ -20,16 +20,26 @@ import supervised as SV
 
 REPORT_DIR = "reports"
 
+# 改造前 reports/llm.json 冻结的基线值，用于改造后报告的可重复对比。
+LLM_BASELINE = {
+    "n_samples": 200,
+    "accuracy": 0.825,
+    "macro_f1": 0.8091,
+    "evidence_in_text": "96/200",
+    "evidence_traceable": 96,
+    "evidence_rate": 0.48,
+}
+
 
 def _dump(name, obj):
     os.makedirs(REPORT_DIR, exist_ok=True)
-    with open(f"{REPORT_DIR}/{name}.json", "w", encoding="utf-8") as f:
+    with open(f"{REPORT_DIR}/{name}.json", "w", encoding="utf-8", newline="\n") as f:
         json.dump(obj, f, ensure_ascii=False, indent=2)
 
 
 def _md(name, lines):
     os.makedirs(REPORT_DIR, exist_ok=True)
-    with open(f"{REPORT_DIR}/{name}.md", "w", encoding="utf-8") as f:
+    with open(f"{REPORT_DIR}/{name}.md", "w", encoding="utf-8", newline="\n") as f:
         f.write("\n".join(lines) + "\n")
 
 
@@ -146,20 +156,58 @@ def run_llm(d):
     texts = d["texts"][:200]
     t0 = time.time()
     preds = [cli.moderate(t["text"]) for t in texts]
+    sec = round(time.time() - t0, 1)
     y = np.array([t["label"] for t in texts])
     p = np.array([r["label"] for r in preds])
     mt = metrics(y, p)
+    n_samples = len(texts)
     ev_ok = sum(1 for t, r in zip(texts, preds)
                 if r["evidence"] and r["evidence"] in t["text"])
-    out = {"backend": cli.backend, "model": cli.model, **mt,
-           "evidence_in_text": f"{ev_ok}/{len(texts)}",
-           "sec": round(time.time() - t0, 1)}
+    evidence_rate = round(ev_ok / n_samples, 4) if n_samples else 0.0
+    degraded_count = sum(1 for r in preds if r.get("degraded"))
+    attempts_total = sum(int(r.get("attempts", 1)) for r in preds)
+    delta = {
+        "accuracy": round(mt["accuracy"] - LLM_BASELINE["accuracy"], 4),
+        "macro_f1": round(mt["macro_f1"] - LLM_BASELINE["macro_f1"], 4),
+        "evidence_traceable": ev_ok - LLM_BASELINE["evidence_traceable"],
+        "evidence_rate": round(evidence_rate - LLM_BASELINE["evidence_rate"], 4),
+    }
+    out = {
+        "backend": cli.backend,
+        "model": cli.model,
+        "n_samples": n_samples,
+        **mt,
+        "evidence_in_text": f"{ev_ok}/{n_samples}",
+        "evidence_traceable": ev_ok,
+        "evidence_rate": evidence_rate,
+        "degraded_count": degraded_count,
+        "degraded_rate": round(degraded_count / n_samples, 4) if n_samples else 0.0,
+        "attempts_total": attempts_total,
+        "sec": sec,
+        "baseline": LLM_BASELINE,
+        "delta": delta,
+    }
     _dump("llm", out)
-    _md("llm", ["# 大模型审核模块基线", "",
-                f"- 后端: {cli.backend} / 模型: {cli.model}",
-                f"- Accuracy: {mt['accuracy']}, Macro-F1: {mt['macro_f1']}",
-                f"- 证据片段可在原文中回溯: {ev_ok}/{len(texts)}",
-                f"- 200 条耗时: {out['sec']}s"])
+    _md("llm", [
+        "# LLM 审核模块改造后报告", "",
+        f"- 评测样本: `data/texts.csv` 前 {n_samples} 条（合成数据固定种子 20260101）",
+        "- 运行方式: `python ml/train.py --llm`",
+        f"- 后端: {cli.backend}；实例元数据模型名: {cli.model}（纯离线规则运行，不代表真实调用该模型）",
+        f"- 降级调用: {degraded_count}/{n_samples}；总尝试次数: {attempts_total}；200 条耗时: {sec}s",
+        "", "## 改造前后指标对比", "",
+        "| 指标 | 改造前基线 | 改造后 | 变化 |",
+        "|---|---:|---:|---:|",
+        f"| Accuracy | {LLM_BASELINE['accuracy']:.4f} | {mt['accuracy']:.4f} | {delta['accuracy']:+.4f} |",
+        f"| Macro-F1 | {LLM_BASELINE['macro_f1']:.4f} | {mt['macro_f1']:.4f} | {delta['macro_f1']:+.4f} |",
+        f"| 可回溯证据数 | {LLM_BASELINE['evidence_traceable']}/{LLM_BASELINE['n_samples']} | {ev_ok}/{n_samples} | {delta['evidence_traceable']:+d} 条 |",
+        f"| 证据可回溯率 | {LLM_BASELINE['evidence_rate']:.0%} | {evidence_rate:.0%} | {delta['evidence_rate'] * 100:+.0f} 个百分点 |",
+        "", "## 口径与结论", "",
+        "- 改造前基线取自改造前提交 `14a5805` 的 `reports/llm.json`，并在 `ml/train.py` 的 `LLM_BASELINE` 中冻结为对比基准（Accuracy 0.825、Macro-F1 0.8091、证据可回溯 96/200）。",
+        "- Accuracy 与 Macro-F1 口径不变；本次改造不修改 `mock` 的四分类判定规则，因此两项指标与基线持平。",
+        "- 证据可回溯口径仍为“证据非空且是原始 `text` 的连续子串”，分母为全部 200 条。",
+        "- 改造后 `normal` 返回去除首尾空白的原文作为已审阅证据；其他标签优先返回包含该类别线索词的原文分句，未匹配线索时回退整段原文，不再固定截取 `text[:12]`。",
+        "- 纯离线 `mock` 属于正常配置，不计为降级；仅当真实后端不可用或输出不合法并回退规则时才标记 `degraded=true`。",
+    ])
 
 
 def main():
