@@ -19,6 +19,8 @@ import time
 import urllib.error
 import urllib.request
 
+import recommend_explainer as RE
+
 PROFILES = {
     "dashscope": ("https://dashscope.aliyuncs.com/compatible-mode/v1", "qwen2.5-7b-instruct"),
     "deepseek": ("https://api.deepseek.com/v1", "deepseek-chat"),
@@ -146,6 +148,10 @@ class LLMClient:
         self.calls = 0
         self.last_chat_meta = {"degraded": False, "degrade_reason": None, "attempts": 0}
         self.last_error = None
+        self.last_explain_meta = {
+            "grounded": False, "model_output_accepted": False,
+            "used_fallback": False, "degraded": False, "validation": "not_called",
+        }
 
     def _sleep_before_retry(self, retry_index):
         """指数退避：retry_index 从 0 开始，依次等待 base、2*base、4*base..."""
@@ -259,8 +265,62 @@ class LLMClient:
         # 模型持续输出非法结构：转入离线规则降级，保留最后一次失败原因。
         return self._offline_moderation(text, last_reason or "invalid_json", total_attempts)
 
-    def explain(self, user_id, item_title, reason):
-        """把推荐依据改写成一句面向用户的解释。"""
+    def _grounded_explain(self, user_id, item_title, reason, evidence):
+        """基于结构化推荐证据生成理由，并在模型输出偏离证据时确定性回退。"""
+        fallback = RE.compose_reason(item_title, evidence)
+        self.last_explain_meta = {
+            "grounded": True, "model_output_accepted": False,
+            "used_fallback": False, "degraded": False, "validation": "not_called",
+        }
+        if self.backend == "mock":
+            self.calls += 1
+            self.last_chat_meta = {"degraded": False, "degrade_reason": None, "attempts": 1}
+            self.last_error = None
+            ok, detail = RE.validate_reason(fallback, evidence)
+            self.last_explain_meta.update({
+                "model_output_accepted": ok, "used_fallback": not ok, "validation": detail,
+            })
+            return fallback
+
+        evidence_text = json.dumps(evidence, ensure_ascii=False, separators=(",", ":"))
+        raw = self.chat([
+            {"role": "system", "content":
+                "你是推荐系统解释生成器。只能依据给定的可核验推荐证据写一句中文推荐理由，"
+                "不得编造历史内容、相似度或贡献数值。推荐内容标题、每条历史贡献内容标题、"
+                "相似度、贡献分、合计分及计数必须原样出现；数值保留四位小数。"
+                f"全文不超过 {RE.MAX_REASON_CHARS} 字，只输出理由文本。"},
+            {"role": "user", "content":
+                f"用户 {user_id} 被推荐《{item_title}》，依据: {reason}\n"
+                f"可核验证据(JSON): {evidence_text}"},
+        ], temperature=0.1, max_tokens=192)
+        candidate = " ".join(raw.strip().strip('"').split())
+        ok, detail = RE.validate_reason(candidate, evidence)
+        degraded = bool(self.last_chat_meta.get("degraded"))
+        if ok and not degraded:
+            self.last_explain_meta.update({
+                "model_output_accepted": True, "validation": detail,
+            })
+            return candidate
+        self.last_explain_meta.update({
+            "used_fallback": True, "degraded": degraded,
+            "validation": "backend_degraded" if degraded else detail,
+        })
+        return fallback
+
+    def explain(self, user_id, item_title, reason, evidence=None):
+        """生成推荐理由。
+
+        未提供 ``evidence`` 时保持原有通用改写行为，仅用于旧调用兼容；在线
+        推荐接口传入 ``recommend_explainer.build_reason_evidence`` 的结构化
+        证据，此时输出必须通过锚点校验，否则回退为确定性证据表述。
+        """
+        if evidence is not None:
+            return self._grounded_explain(user_id, item_title, reason, evidence)
+        self.last_explain_meta = {
+            "grounded": False, "model_output_accepted": False,
+            "used_fallback": False, "degraded": False,
+            "validation": "legacy_call_without_evidence",
+        }
         raw = self.chat([
             {"role": "system", "content": "你是推荐系统解释生成器, 用一句中文说明推荐理由, "
                                           "不超过 40 字, 不要编造事实。"},
