@@ -149,7 +149,7 @@
 
 - `moderate` 的业务字段为 `label / confidence / evidence`，分别对应预测类别、置信度与可回溯证据片段；另返回 `degraded / degrade_reason / attempts` 说明是否降级、降级原因和上游尝试次数。评测指标只使用 `label`；`evidence` 另用于回溯率统计，`confidence` 与降级元数据不参与 Accuracy、Macro-F1 计算。
 - 评测取 `texts.csv` 的前 200 行（生成脚本已使用固定种子打乱行顺序）。`moderate` 对输入只进行模型判定，不读取该行的 `label` 或 `label_source`；`groupB` 标签噪声会保留在评价标签中。
-- `LLMClient.explain(user_id, item_title, reason)` 不直接读取 `texts.csv`，其输入来自在线服务中的用户、推荐内容标题及推荐依据；它属于推荐解释，不属于文本审核的数据依赖。改造后 `explain` 复用 `chat` 的传输重试/离线回退，但仍返回字符串，不携带审核结果中的降级元数据。
+- `LLMClient.explain(user_id, item_title, reason, evidence=None)` 不直接读取 `texts.csv`。带结构化 `evidence` 的线上路径完全依赖推荐数据：交互矩阵 `R`、物品表标题/类目、ItemKNN top-k 相似度及真实贡献分；离线 `mock` 使用确定性证据表述，真实模型的改写须通过标题、计数、相似度与贡献值锚点校验，否则回退。它仍返回字符串，并复用 `chat` 的传输重试/离线回退；`last_explain_meta` 记录接受/回退/降级状态。详见 `docs/recommend_explainability.md`。
 
 ### 5.2 证据片段的来源
 
