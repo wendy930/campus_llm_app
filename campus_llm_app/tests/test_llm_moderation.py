@@ -3,6 +3,7 @@
 运行方式（在项目根目录 campus_llm_app/ 下）：
     python -m unittest discover -s tests -v
 """
+import json
 import sys
 import unittest
 import urllib.error
@@ -61,6 +62,46 @@ class BaselineModerationTests(unittest.TestCase):
         self.assertEqual(llm_client.extract_evidence(text, "normal"), "")
         self.assertEqual(llm_client.extract_evidence(text, "ad"), text[:12])
         self.assertEqual(llm_client.extract_evidence(text, "privacy"), text[:12])
+
+
+class StructuredOutputValidationTests(unittest.TestCase):
+    """结构化 JSON 解析、类型、枚举、范围校验。"""
+
+    def test_valid_payload_is_sanitized(self):
+        raw = '说明文字 {"label":"normal","confidence":1,"evidence":"原文片段","extra":"ignored"} 结束'
+        result = llm_client.parse_moderation_payload(raw)
+        self.assertEqual(result, {"label": "normal", "confidence": 1.0, "evidence": "原文片段"})
+        self.assertIsInstance(result["confidence"], float)
+
+    def test_invalid_json_raises_invalid_json(self):
+        for raw in (None, "", "没有花括号", "{broken json}", "[]"):
+            with self.subTest(raw=raw):
+                with self.assertRaises(llm_client.ModerationOutputError) as ctx:
+                    llm_client.parse_moderation_payload(raw)
+                self.assertEqual(ctx.exception.code, "invalid_json")
+
+    def test_schema_violations_raise_schema_invalid(self):
+        valid = {"label": "normal", "confidence": 0.8, "evidence": "原文"}
+        cases = [
+            ("label missing", {k: v for k, v in valid.items() if k != "label"}),
+            ("confidence missing", {k: v for k, v in valid.items() if k != "confidence"}),
+            ("evidence missing", {k: v for k, v in valid.items() if k != "evidence"}),
+            ("unknown label", {**valid, "label": "spam"}),
+            ("label wrong type", {**valid, "label": 1}),
+            ("confidence string", {**valid, "confidence": "0.8"}),
+            ("confidence bool", {**valid, "confidence": True}),
+            ("confidence negative", {**valid, "confidence": -0.01}),
+            ("confidence above one", {**valid, "confidence": 1.01}),
+            ("confidence nan", '{"label":"normal","confidence":NaN,"evidence":""}'),
+            ("confidence inf", '{"label":"normal","confidence":Infinity,"evidence":""}'),
+            ("evidence wrong type", {**valid, "evidence": ["原文"]}),
+        ]
+        for name, payload in cases:
+            raw = payload if isinstance(payload, str) else json.dumps(payload, ensure_ascii=False)
+            with self.subTest(case=name):
+                with self.assertRaises(llm_client.ModerationOutputError) as ctx:
+                    llm_client.parse_moderation_payload(raw)
+                self.assertEqual(ctx.exception.code, "schema_invalid")
 
 
 if __name__ == "__main__":

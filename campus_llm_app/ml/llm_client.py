@@ -12,6 +12,7 @@
   LLM_API_KEY=sk-xxx
 """
 import json
+import math
 import os
 import re
 import urllib.error
@@ -26,6 +27,56 @@ PROFILES = {
 }
 
 EVIDENCE_PAT = re.compile(r"[\u4e00-\u9fa5]{2,8}(?:资料|答案|微信|论文|宿舍|身份证|手机号|住址)")
+ALLOWED_LABELS = frozenset({"normal", "ad", "abuse", "privacy"})
+REQUIRED_MODERATION_FIELDS = ("label", "confidence", "evidence")
+
+
+class ModerationOutputError(ValueError):
+    """审核后端输出不是合法 JSON 或不满足审核结果字段约定。"""
+
+    def __init__(self, code, message):
+        super().__init__(message)
+        self.code = code
+        self.message = message
+
+
+def parse_moderation_payload(raw):
+    """解析并校验审核模型返回的 JSON 文本，只保留三个约定字段。
+
+    code 为 ``invalid_json`` 表示无法解析出 JSON 对象；为 ``schema_invalid``
+    表示字段缺失、类型错误、标签不在枚举内或置信度越界。
+    """
+    if not isinstance(raw, str):
+        raise ModerationOutputError("invalid_json", "model output is not text")
+    start, end = raw.find("{"), raw.rfind("}")
+    if start < 0 or end < start:
+        raise ModerationOutputError("invalid_json", "no JSON object found")
+    try:
+        obj = json.loads(raw[start:end + 1])
+    except (TypeError, ValueError) as exc:
+        raise ModerationOutputError("invalid_json", f"JSON decode failed: {exc}") from exc
+    if not isinstance(obj, dict):
+        raise ModerationOutputError("schema_invalid", "JSON root must be an object")
+    missing = [key for key in REQUIRED_MODERATION_FIELDS if key not in obj]
+    if missing:
+        raise ModerationOutputError("schema_invalid", f"missing fields: {', '.join(missing)}")
+
+    label = obj["label"]
+    if not isinstance(label, str) or label not in ALLOWED_LABELS:
+        raise ModerationOutputError("schema_invalid", "label must be one of normal/ad/abuse/privacy")
+
+    confidence = obj["confidence"]
+    if isinstance(confidence, bool) or not isinstance(confidence, (int, float)):
+        raise ModerationOutputError("schema_invalid", "confidence must be a number")
+    if not math.isfinite(confidence) or not 0.0 <= confidence <= 1.0:
+        raise ModerationOutputError("schema_invalid", "confidence must be within [0, 1]")
+
+    evidence = obj["evidence"]
+    if not isinstance(evidence, str):
+        raise ModerationOutputError("schema_invalid", "evidence must be a string")
+
+    # 仅保留稳定业务字段，避免模型附加的任意键污染审核记录。
+    return {"label": label, "confidence": float(confidence), "evidence": evidence}
 
 
 def _post_json(url, payload, api_key, timeout=30):
@@ -88,15 +139,16 @@ class LLMClient:
     # ---------- 业务方法 ----------
     def moderate(self, text):
         """输出严格 JSON: label / confidence / evidence。"""
-        raw = self.chat([
+        messages = [
             {"role": "system", "content": "你是校园社群内容审核员, 只输出 JSON, "
                                           "字段为 label(normal/ad/abuse/privacy), "
                                           "confidence(0-1), evidence(原文片段)。"},
             {"role": "user", "content": text},
-        ])
+        ]
+        raw = self.chat(messages)
         try:
-            obj = json.loads(raw[raw.index("{"): raw.rindex("}") + 1])
-        except (ValueError, json.JSONDecodeError):
+            obj = parse_moderation_payload(raw)
+        except ModerationOutputError:
             obj = {"label": "normal", "confidence": 0.0, "evidence": ""}
         obj["evidence"] = extract_evidence(text, obj.get("label", "normal"))
         return obj
