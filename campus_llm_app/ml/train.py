@@ -114,6 +114,7 @@ def run_recommend(d, epochs=40):
     users, items = d["users"], d["items"]
     R = D.build_matrix(d["inter"], len(users), len(items))
     Rtr, Rte = _leave_out(R)
+    item_categories = [it["category"] for it in items]
     W = np.zeros((len(users), len(users)), dtype=np.float32)
     for a, b, w in D.social_edges(d["social"], len(users)):
         W[a, b] = W[b, a] = w
@@ -123,7 +124,8 @@ def run_recommend(d, epochs=40):
                         ("mf", RC.MF(k=16, epochs=epochs, seed=42)),
                         ("socialmf", RC.SocialMF(k=16, epochs=epochs, alpha=0.6, seed=42))]:
         t0 = time.time()
-        model.fit(Rtr) if name != "socialmf" else model.fit(Rtr, W)
+        model.fit(Rtr) if name != "socialmf" else model.fit(
+            Rtr, W, item_categories=item_categories)
         S = model.score(Rtr)
         p10 = RC.precision_at_k(Rtr, Rte, S, 10)
         r10 = RC.recall_at_k(Rtr, Rte, S, 10)
