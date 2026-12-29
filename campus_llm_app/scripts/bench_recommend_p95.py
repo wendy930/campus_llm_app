@@ -13,7 +13,8 @@
   “优化后”直接调用当前真实 app/main.py（启动预计算、有界结果缓存、解释缓存、
   POST /api/recommend_batch）。
 - 基线与优化后挂在同一个 FastAPI app / 同一个 TestClient 下做 HTTP 对比，
-  并用 /ping 空路由衡量框架固定开销。
+  并用 /ping 空路由衡量框架固定开销。当前“优化后”还包含基于真实历史交互与
+  ItemKNN 贡献的可核验 reason/reason_evidence；baseline 保留旧返回结构用于对照。
 - LLM 后端为默认 mock（无网络），真实远程 LLM 时 explain 耗时会成为主瓶颈。
 """
 import argparse
@@ -36,6 +37,7 @@ for p in (ML_DIR, BASE_DIR):
 
 import data as D  # noqa: E402
 import recommend as RC  # noqa: E402
+import recommend_explainer as RE  # noqa: E402
 import app.main as main_app  # noqa: E402
 
 K = 10
@@ -113,16 +115,25 @@ def build_candidates(S, R, U, max_k=60, legacy_filter=True):
 
 
 def fixed_filter_reference(uid, S_ref, cand_ref, items, llm, k=K):
-    """与修复后的 app/main.py 等价的独立参考实现（R[i,j]==0 过滤）。"""
+    """与当前 app/main.py 等价的参考实现：R[i,j]==0 过滤 + 可核验推荐理由。"""
     i = int(uid[1:]) - 1
+    rec = main_app.ENGINE["rec"]
+    S_eff = main_app.ENGINE.get("evidence_sim")
+    if S_eff is None:
+        S_eff = RE.effective_similarity(rec, len(items))
     out = []
     for j in cand_ref[i][:k]:
         it = items[j]
-        reason = f"与你关注方向相近的《{it['category']}》内容"
+        evidence = RE.build_reason_evidence(
+            i, j, main_app.R, S_eff, items,
+            top_n=RE.DEFAULT_TOP_CONTRIBUTORS, top_k=rec.topk,
+            score=float(S_ref[i, j]))
+        draft = RE.compose_reason(it["title"], evidence)
         out.append({
             "item_id": it["item_id"], "title": it["title"],
             "category": it["category"], "score": round(float(S_ref[i, j]), 4),
-            "reason": llm.explain(uid, it["title"], reason),
+            "reason": llm.explain(uid, it["title"], draft, evidence=evidence),
+            "reason_evidence": evidence,
         })
     return out
 
@@ -468,7 +479,7 @@ def main():
             "method": {
                 "http": "基线与优化后的 legacy/新路由挂在同一个 FastAPI app、同一个 TestClient 下；优化后的基线包装路由直接调用 legacy_recommend 并在每轮冷请求前清空旧缓存。",
                 "http_floor": "同一 app 的 /ping 空路由用于估计 TestClient/HTTP 固定开销。",
-                "device": "本机 Windows，D:\\Anaconda3\\python.exe，无网络 mock LLM",
+                "device": f"本机 {sys.platform}，{sys.executable}，无网络 mock LLM",
             },
         },
         "startup_one_time": startup,
@@ -489,22 +500,23 @@ def main():
         "equivalence_optimized_vs_legacy_fixed_filter_320_users_mismatch": ref_mismatch,
         "batch_http": batch,
         "notes": [
-            "旧实现每请求重建用户集、重算全量评分矩阵、重建物品字典，并用 R[i,j]>0 过滤（反而保留已交互、丢失未交互候选）。最终 app/main.py 启动时预计算每用户未交互候选，R[i,j]==0 过滤；因此返回内容会按预期改变，legacy_vs_final_changed_users 非 0 不是功能回归。",
+            "旧实现每请求重建用户集、重算全量评分矩阵、重建物品字典，并用 R[i,j]>0 过滤（反而保留已交互、丢失未交互候选），且只返回通用类别模板理由。最终 app/main.py 启动时预计算每用户未交互候选，R[i,j]==0 过滤，并返回可核验 reason/reason_evidence；因此 legacy_vs_final_changed_users 非 0 是过滤修复与可解释性增强造成的预期差异，不是功能回归。",
             "同一 app/TestClient 下基线与优化后的 HTTP 差异仍包含共享框架开销；/ping 的 P50/P95 在本机约为 2-5ms，HTTP 冷请求绝对收益受其限制；直接函数调用更能反映算法/缓存本身收益。",
-            "优化后接口仍保持 GET /api/recommend 的 JSON list 契约；新增 POST /api/recommend_batch，返回 {user_id: [items]}。",
+            "优化后接口仍保持 GET /api/recommend 的 JSON list 及原有 item_id/title/category/score/reason 字段；新增兼容字段 reason_evidence，POST /api/recommend_batch 返回 {user_id: [items]}。",
             "LLM 为默认 mock；接真实远程 LLM 时 explain 耗时占比会显著上升，解释缓存更关键。",
             "样本为进程内本机测量，非线上并发压测；批量接口为串行解释生成，未加线程/LLM 并发。",
+            f"启动时额外批量预计算 UI 最大 K=20 的可核验推荐证据，最终 _warm P50={startup['final_app_warm']['p50_ms']} ms / P95={startup['final_app_warm']['p95_ms']} ms；这是一次性启动开销，用于换取冷请求与批量接口无需重复计算证据。",
         ],
     }
     json_path = os.path.join(args.out_dir, "perf_recommend.json")
-    with open(json_path, "w", encoding="utf-8") as f:
+    with open(json_path, "w", encoding="utf-8", newline="\n") as f:
         json.dump(payload, f, ensure_ascii=False, indent=2)
 
     md = ["# 推荐接口缓存/批处理与 P95 耗时（第 9-11 天，性能实验侧）", ""]
     md += ["## 1. 测试口径与改动", "",
            f"- 数据：`{payload['meta']['data_dir']}`，{U} 用户 / {I} 物品 / {int(R.sum())} 交互；K={K}；LLM 后端 `{main_app.ENGINE['llm'].backend}`（mock）。",
            "- 优化前：脚本内 `legacy_recommend()` 冻结复现修改前 `app/main.py` 的路径（每请求重建用户集合、全量评分矩阵、物品字典，原 `R[i,j] > 0` 过滤）。",
-           "- 优化后：直接调用当前真实 `app/main.py`（启动预计算每用户未交互 Top-N 候选、`R[i,j]==0` 过滤、有界 `OrderedDict` JSON bytes 结果缓存、有界解释缓存、`POST /api/recommend_batch`）。",
+           "- 优化后：直接调用当前真实 `app/main.py`（启动预计算每用户未交互 Top-N 候选与可核验解释所需 top-k 相似度矩阵、`R[i,j]==0` 过滤、基于真实历史交互贡献的 `reason` 与 `reason_evidence`、有界 `OrderedDict` JSON bytes 结果缓存、有界解释缓存、`POST /api/recommend_batch`）。",
            "- HTTP 对比：基线包装路由与真实优化路由挂在同一个 FastAPI app、同一个 TestClient 下；另加 `/ping` 空路由测量框架固定开销（见第 2 节）。",
            "- 直接函数对比：绕开 HTTP/TestClient，单独测路由函数本身。",
            ""]
@@ -564,7 +576,7 @@ def main():
            f"| u0320 返回条数 | {baseline_audit['u0320_len']} | {optimized_audit['u0320_len']} |",
            "",
            f"- 旧实现返回条目全部是已交互物品（seen_ratio={baseline_audit['seen_ratio_of_returned']}），正是 `R[i,j] > 0` 过滤 bug 的结果；最终代码 seen_ratio={optimized_audit['seen_ratio_of_returned']}。",
-           f"- 旧/新实现输出不同的用户数：{changed_users}/{U}（有意修复过滤导致，不是回归）。",
+            f"- 旧/新实现输出不同的用户数：{changed_users}/{U}（有意修复候选过滤并增强为可核验推荐理由导致，不是回归）。",
            f"- 最终路由 vs 独立“R==0 参考实现”逐用户不一致数：{ref_mismatch}/{U}（应为 0）。",
            ""]
     md += ["## 6. 批量接口（真实 POST /api/recommend_batch）", "",
@@ -580,25 +592,26 @@ def main():
            "- B=1 时批量接口没有加速甚至略慢，符合串行实现下批量封装开销；B 增大后减少重复的 HTTP 框架/用户校验/候选切片开销，收益明显。批量接口仍串行调用解释生成，未在真实 LLM 后端上做并发/批处理。",
            ""]
     md += ["## 7. 最终 app/main.py 已落地方案", "",
-           "- 启动 `_warm()`：拟合 ItemKNN、预计算全量评分矩阵 `ENGINE[\"S\"]`、每用户未交互候选 `ENGINE[\"candidates\"]`（`R[i,j]==0`，最多全部 60 个物品），并清空缓存。",
+           "- 启动 `_warm()`：拟合 ItemKNN、预计算全量评分矩阵 `ENGINE[\"S\"]` 与 top-k 截断相似度 `ENGINE[\"evidence_sim\"]`、每用户未交互候选 `ENGINE[\"candidates\"]`（`R[i,j]==0`，最多全部 60 个物品），并清空缓存。",
             "- 常量化：`USERS` 用户集合、`ITEMS_BY_ID` 物品字典在模块导入时构建。",
            "- 结果缓存：`ENGINE[\"cache\"]` 为 `OrderedDict`，key=`user_id:k`，value=JSON bytes；容量上限 2000，命中后 `move_to_end`，超限 `popitem(last=False)`。",
-           "- 解释缓存：`ENGINE[\"explain_cache\"]` 为 `OrderedDict`，key=(user_id,item_id)，容量上限 10000。",
+           "- 解释缓存：`ENGINE[\"explain_cache\"]` 为 `OrderedDict`，key=(user_id,item_id)，value 为 `{reason, reason_evidence}`，容量上限 10000。",
            "- 候选过滤修复：``R[i,j]==0``（旧代码为 ``R[i,j]>0``）。",
-           "- 批量接口：`POST /api/recommend_batch`，body `{\"user_ids\": [...], \"k\": 10}`，校验非空且 ≤100、未知用户 404、去重，返回 `{user_id: [items]}`；GET /api/recommend 仍返回 JSON list，契约和静态前端不变。",
-           "- `ml/recommend.py::SocialMF`：已修正社交正则更新方向（保持默认 alpha=0.6），并支持 `fit(..., item_categories=..., min_inter=3)` 冷启动类目兜底；`ml/train.py` 传入物品类目。未改其他算法、未改 llm_client 核心和 index.html。",
+           "- 批量接口：`POST /api/recommend_batch`，body `{\"user_ids\": [...], \"k\": 10}`，校验非空且 ≤100、未知用户 404、去重，返回 `{user_id: [items]}`；GET /api/recommend 仍返回 JSON list 并兼容原有字段，新增 `reason_evidence`，前端展示核验依据。",
+           "- `ml/recommend.py::SocialMF`：已修正社交正则更新方向（保持默认 alpha=0.6），并支持 `fit(..., item_categories=..., min_inter=3)` 冷启动类目兜底；`ml/train.py` 传入物品类目。后续可解释性增强新增 `ml/recommend_explainer.py`，`llm_client.explain` 增加带证据校验的路径，`index.html` 展示推荐理由与核验依据；本脚本审计的当前路由已包含这些兼容扩展。",
            ""]
     md += ["## 8. 结论", "",
            f"- 同一 app/TestClient 下 HTTP 冷请求 P95：{baseline_http['p95_ms']} ms → {optimized_http['p95_ms']} ms（{improvement['http_cold_p95_x']}x）；同一 app 的 /ping P95={http_floor['p95_ms']} ms，框架固定开销占比较大。",
            f"- 直调路由函数冷请求 P95：{baseline_direct['p95_ms']} ms → {optimized_direct['p95_ms']} ms（{improvement['direct_cold_p95_x']}x）；热缓存 P95：{baseline_direct_warm['p95_ms']} ms → {optimized_direct_warm['p95_ms']} ms（{improvement['direct_warm_p95_x']}x）。",
            "- 核心收益来源：启动预计算消除了每请求全量评分矩阵计算；结果缓存/解释缓存命中后只做序列化返回；批量接口摊薄重复框架开销。",
-            "- 修复 `R[i,j]>0` 为 `R[i,j]==0` 后候选才真正排除已交互内容（全交互用户如 u0001 将没有未交互候选，返回空列表属于预期）；因此空结果用户数从旧实现的 1 个变为 10 个全交互用户。",
+           f"- 最终 `_warm` 额外批量预计算 UI 最大 K=20 的可核验推荐证据（{sum(len(v) for v in main_app.ENGINE.get('evidence_cache', {}).values())} 条），启动 P50={startup['final_app_warm']['p50_ms']} ms、P95={startup['final_app_warm']['p95_ms']} ms；该一次性成本支持冷请求直接读取证据并保证参考实现不一致数为 0。",
+           "- 修复 `R[i,j]>0` 为 `R[i,j]==0` 后候选才真正排除已交互内容（全交互用户如 u0001 将没有未交互候选，返回空列表属于预期）；因此空结果用户数从旧实现的 1 个变为 10 个全交互用户。",
            ""]
     md += ["## 9. 复现命令", "", "```bash",
            "python scripts/bench_recommend_p95.py",
            "```", ""]
     md_path = os.path.join(args.out_dir, "perf_recommend.md")
-    with open(md_path, "w", encoding="utf-8") as f:
+    with open(md_path, "w", encoding="utf-8", newline="\n") as f:
         f.write("\n".join(md) + "\n")
 
     print(f"bench_recommend_p95 -> {json_path} / {md_path}")
