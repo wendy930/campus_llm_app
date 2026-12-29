@@ -32,6 +32,12 @@ ALLOWED_LABELS = frozenset({"normal", "ad", "abuse", "privacy"})
 REQUIRED_MODERATION_FIELDS = ("label", "confidence", "evidence")
 DEFAULT_MAX_RETRIES = 2
 DEFAULT_BACKOFF_BASE = 0.1
+EVIDENCE_CLAUSE_PAT = re.compile(r"[^，。！？；,!?;.\n]+")
+EVIDENCE_CUES = {
+    "ad": re.compile(r"微信|代写|刷单|返利|代理|免费领|低价出售|包过|日结|私聊|领取资料|资料领取"),
+    "abuse": re.compile(r"脑子有问题|脑子|笑死|滚出去|滚|丢人|没上过学|搞不明白|都不懂|也配|配问|不配"),
+    "privacy": re.compile(r"身份证号|身份证|手机号|家庭住址|住址|钥匙|密码|验证码|银行卡"),
+}
 
 
 class ModerationOutputError(ValueError):
@@ -94,12 +100,25 @@ def _post_json(url, payload, api_key, timeout=30):
 def extract_evidence(text, label):
     """从原文中抽取出触发该标签的证据片段。
 
-    审核结果必须可回溯: 返回的片段要真的出现在原文里, 且尽量覆盖命中词。
+    返回值始终是输入 ``text`` 的连续子串（空输入除外）。``normal`` 返回去除
+    首尾空白的原文本身作为已审阅文本；其他标签优先返回包含该类线索词的原句
+    分句，从而保留触发词所在的上下文；若未找到已知线索词，则回退为整段原文，
+    不再使用固定长度前缀，也不再依赖模型自行给出的证据文本。
     """
-    if label == "normal":
+    if not isinstance(text, str):
+        raise TypeError("text must be a string")
+    stripped = text.strip()
+    if not stripped:
         return ""
-    # 抽证据: 命中关键词所在的连续片段
-    return text[:12]
+    if label == "normal":
+        return stripped
+    cue_pattern = EVIDENCE_CUES.get(label)
+    if cue_pattern is not None:
+        for clause in EVIDENCE_CLAUSE_PAT.finditer(text):
+            candidate = clause.group(0).strip()
+            if candidate and cue_pattern.search(candidate):
+                return candidate
+    return stripped
 
 
 class LLMClient:

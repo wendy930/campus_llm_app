@@ -45,6 +45,7 @@ class ModerationResultContractTests(unittest.TestCase):
                 self.assertEqual(result["confidence"], 0.62)
                 self.assertIsInstance(result["evidence"], str)
                 self.assertIn(result["evidence"], text)
+                self.assertTrue(result["evidence"])
                 self.assertEqual(set(result), BUSINESS_FIELDS | META_FIELDS)
                 self.assertFalse(result["degraded"])
                 self.assertIsNone(result["degrade_reason"])
@@ -65,6 +66,7 @@ class ModerationResultContractTests(unittest.TestCase):
         self.assertIsInstance(result["confidence"], float)
         self.assertIn(result["evidence"], text)
         self.assertNotEqual(result["evidence"], "远端模型给出的候选证据")
+        self.assertIn("微信", result["evidence"])
         self.assertFalse(result["degraded"])
         self.assertIsNone(result["degrade_reason"])
         self.assertEqual(result["attempts"], 1)
@@ -136,6 +138,7 @@ class ModerationRetryAndFallbackTests(unittest.TestCase):
         self.assertEqual(result["degrade_reason"], "invalid_json")
         self.assertEqual(result["attempts"], 3)
         self.assertIn(result["evidence"], text)
+        self.assertTrue(result["evidence"])
 
     def test_schema_invalid_exhausted_falls_back_to_mock_result(self):
         client = self.make_client()
@@ -153,6 +156,7 @@ class ModerationRetryAndFallbackTests(unittest.TestCase):
         self.assertEqual(result["degrade_reason"], "schema_invalid")
         self.assertEqual(result["attempts"], 3)
         self.assertIn(result["evidence"], text)
+        self.assertTrue(result["evidence"])
 
     def test_transport_failure_retries_then_falls_back_with_flag(self):
         client = self.make_client()
@@ -169,6 +173,7 @@ class ModerationRetryAndFallbackTests(unittest.TestCase):
         self.assertEqual(result["degrade_reason"], "backend_unavailable")
         self.assertEqual(result["attempts"], 3)
         self.assertIn(result["evidence"], text)
+        self.assertTrue(result["evidence"])
         self.assertEqual(client.last_chat_meta,
                          {"degraded": True, "degrade_reason": "backend_unavailable", "attempts": 3})
 
@@ -239,14 +244,54 @@ class StructuredOutputValidationTests(unittest.TestCase):
                 self.assertEqual(ctx.exception.code, "schema_invalid")
 
 
-class BaselineEvidenceCharacterizationTests(unittest.TestCase):
-    """证据抽取改造前的基线特征，将在修复证据抽取时替换为改进后的验收断言。"""
+class EvidenceExtractionTests(unittest.TestCase):
+    """证据必须是原文中真实、非空且与触发线索相关的片段，而非固定前缀。"""
 
-    def test_baseline_extract_evidence_uses_fixed_prefix(self):
-        text = "这是一条关于课程安排的普通通知，资料免费领取请加微信"
-        self.assertEqual(llm_client.extract_evidence(text, "normal"), "")
-        self.assertEqual(llm_client.extract_evidence(text, "ad"), text[:12])
-        self.assertEqual(llm_client.extract_evidence(text, "privacy"), text[:12])
+    def test_normal_returns_nonempty_original_evidence(self):
+        text = "  今晚七点图书馆自习，有人一起吗  "
+        evidence = llm_client.extract_evidence(text, "normal")
+        self.assertEqual(evidence, text.strip())
+        self.assertTrue(evidence)
+        self.assertIn(evidence, text)
+        result = llm_client.LLMClient(backend="mock").moderate(text)
+        self.assertEqual(result["label"], "normal")
+        self.assertEqual(result["evidence"], text.strip())
+        self.assertIn(result["evidence"], text)
+
+    def test_non_normal_evidence_locates_trigger_clause(self):
+        cases = [
+            ("ad", "这是一条关于课程安排的普通通知，资料免费领取请加微信", "微信"),
+            ("abuse", "我认为这道题对大家来说并不难，这种说法真是笑死人了", "笑死"),
+            ("privacy", "请所有同学注意保护个人信息，不要把那位同学的手机号发到群里", "手机号"),
+        ]
+        client = llm_client.LLMClient(backend="mock")
+        for label, text, cue in cases:
+            with self.subTest(label=label):
+                evidence = llm_client.extract_evidence(text, label)
+                self.assertTrue(evidence)
+                self.assertIn(evidence, text)
+                self.assertIn(cue, evidence)
+                self.assertNotEqual(evidence, text[:12])
+                result = client.moderate(text)
+                self.assertEqual(result["label"], label)
+                self.assertEqual(result["evidence"], evidence)
+                self.assertIn(result["evidence"], text)
+
+    def test_unknown_cue_falls_back_to_original_text(self):
+        text = "  请尽快处理这件事情  "
+        evidence = llm_client.extract_evidence(text, "ad")
+        self.assertEqual(evidence, text.strip())
+        self.assertIn(evidence, text)
+        self.assertTrue(evidence)
+
+    def test_blank_text_returns_empty_evidence(self):
+        for label in ("normal", "ad", "abuse", "privacy"):
+            with self.subTest(label=label):
+                self.assertEqual(llm_client.extract_evidence(" \t\n ", label), "")
+
+    def test_invalid_text_type_is_rejected(self):
+        with self.assertRaises(TypeError):
+            llm_client.extract_evidence(None, "normal")
 
 
 if __name__ == "__main__":
