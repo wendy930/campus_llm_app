@@ -136,7 +136,7 @@
 
 ## 5. LLM 审核模块的数据依赖（LLM/前端侧补充）
 
-> 本节说明 D2 文本语料与 `ml/llm_client.py` 的数据对接关系，核对明细见 `docs/llm_data_check.md`。
+> 本节说明 D2 文本语料与 `ml/llm_client.py` 的数据对接关系，并已按第 6–11 天改造后的实现更新。改造前核对快照见 `docs/llm_data_check.md`，最终接口字段见 `docs/interface.md` 第 4 节。
 
 ### 5.1 输入字段与评价字段
 
@@ -147,15 +147,15 @@
 | `label_source` | 否 | 标注组来源，仅用于数据质量分析；审核模块不读取该字段，当前 LLM 报告未按 `groupA/groupB` 分层 |
 | `text_id` | 否 | 仅用于样本标识与结果关联；`moderate` 的返回值不含该字段，需由调用方在外部关联 |
 
-- `moderate` 的输出字段为 `label / confidence / evidence`，分别对应预测类别、置信度与可回溯证据片段；评测只使用 `label`，`confidence` 与 `evidence` 不参与 Accuracy、Macro-F1 计算。
+- `moderate` 的业务字段为 `label / confidence / evidence`，分别对应预测类别、置信度与可回溯证据片段；另返回 `degraded / degrade_reason / attempts` 说明是否降级、降级原因和上游尝试次数。评测指标只使用 `label`；`evidence` 另用于回溯率统计，`confidence` 与降级元数据不参与 Accuracy、Macro-F1 计算。
 - 评测取 `texts.csv` 的前 200 行（生成脚本已使用固定种子打乱行顺序）。`moderate` 对输入只进行模型判定，不读取该行的 `label` 或 `label_source`；`groupB` 标签噪声会保留在评价标签中。
-- `LLMClient.explain(user_id, item_title, reason)` 不直接读取 `texts.csv`，其输入来自在线服务中的用户、推荐内容标题及推荐依据；它属于推荐解释，不属于文本审核的数据依赖。
+- `LLMClient.explain(user_id, item_title, reason)` 不直接读取 `texts.csv`，其输入来自在线服务中的用户、推荐内容标题及推荐依据；它属于推荐解释，不属于文本审核的数据依赖。改造后 `explain` 复用 `chat` 的传输重试/离线回退，但仍返回字符串，不携带审核结果中的降级元数据。
 
 ### 5.2 证据片段的来源
 
-1. 审核后端先返回包含 `label / confidence / evidence` 的 JSON 文本；但 `moderate` 解析后会在返回前统一执行 `obj["evidence"] = extract_evidence(text, obj.get("label", "normal"))`，覆盖后端给出的证据字段。
-2. 最终返回的 `evidence` 来自本地 `extract_evidence`：预测为 `normal` 时为空字符串 `""`；预测为 `ad / abuse / privacy` 时为 `text[:12]`，即输入原文的前 12 个字符。它不读取 `label` 或 `label_source`，也不是数据文件中的既有字段。
-3. `ml/train.py` 的回溯口径为 `r["evidence"] and r["evidence"] in t["text"]`：证据须非空且为对应原文的连续子串；`normal` 预测的空证据不计入通过数。基线 `reports/llm.json` 的 `evidence_in_text` 为 `96/200`。
+1. 审核后端先返回包含 `label / confidence / evidence` 的 JSON 文本；`moderate` 依次进行 JSON 解析、字段/类型/枚举/范围校验，并在返回前统一执行 `obj["evidence"] = extract_evidence(text, 预测label)`，覆盖后端给出的候选证据字段。
+2. 最终返回的 `evidence` 来自本地 `extract_evidence`，始终是输入原文的连续子串：预测为 `normal` 时返回去除首尾空白的原文本身作为已审阅证据；预测为 `ad / abuse / privacy` 时优先返回包含该类别线索词的原文分句，未识别到线索时回退为去除首尾空白的整段原文。它不读取数据行的 `label` 或 `label_source`，也不是数据文件中的既有字段，且不再固定截取 `text[:12]`。
+3. `ml/train.py` 的回溯口径保持为 `r["evidence"] and r["evidence"] in t["text"]`：证据须非空且为对应原文的连续子串，分母固定为前 200 条。改造前基线为 `96/200`（48%）；改造后 `normal` 亦有非空原文证据，`reports/llm.json` 与 `reports/llm.md` 记录为 `200/200`（100%），Accuracy `0.8250`、Macro-F1 `0.8091` 与基线持平，规则 `mock` 的降级次数为 0。
 
 ### 5.3 后端切换环境变量
 
@@ -169,3 +169,5 @@
 | `LLM_API_KEY` | 远端 OpenAI 兼容接口的 Bearer 凭据 | 未设置时为 `EMPTY`；`mock` 不使用该凭据，真实云端后端需按平台填写 |
 
 当前默认运行 `LLM_BACKEND=mock` 时不发起网络请求，`LLM_BASE_URL`、`LLM_MODEL` 不影响规则执行；但由于 `PROFILES` 未单独登记 `mock`，实例的 `.model` 与 `.base_url` 元数据会回退为 `local` 的默认值（`Qwen2.5-7B-Instruct`、`http://127.0.0.1:8000/v1`）。因此报告中的 `model` 名称不代表离线规则实际调用了该模型；后端切换与各后端内置地址详见 `docs/interface.md` 第 4.1 节。
+
+重试与降级配置通过构造参数 `max_retries`、`backoff_base` 设置，`train.py` 与 `app/main.py` 的无参构造采用默认值：`max_retries=2`（首次请求后最多重试 2 次）、`backoff_base=0.1` 秒（指数退避等待 0.1、0.2 秒）。真实后端传输异常或模型输出不合法时按该预算重试，仍失败则改用离线规则结果并标记 `degraded=true`；纯 `mock` 运行属于正常离线配置，不标记降级。

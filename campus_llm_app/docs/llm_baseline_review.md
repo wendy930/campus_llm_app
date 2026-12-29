@@ -1,5 +1,7 @@
 # LLM 审核模块基线核对记录
 
+> 状态说明：本文是第 6 天开始时的改造前基线快照。第 6–11 天改造已完成，验收结果见 `reports/llm.md`、`docs/interface.md` 第 4 节与测试 `tests/test_llm_moderation.py`。
+
 ## 1. 复现范围与命令
 
 - 复现日期：2026-12-29。
