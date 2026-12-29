@@ -1,0 +1,276 @@
+{
+  "experiment": "kmeans_k_grid",
+  "data": {
+    "data_dir": "data",
+    "n_users": 320,
+    "n_items": 60,
+    "preprocess": "R / (||R_row|| + 1e-9)",
+    "k_candidates": [
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8
+    ],
+    "primary_seed": 42,
+    "stability_seeds": [
+      42,
+      43,
+      44
+    ]
+  },
+  "results": [
+    {
+      "k": 2,
+      "silhouette": 0.1432,
+      "inertia": 205.1,
+      "sec": 0.48,
+      "silhouette_mean": 0.1433,
+      "silhouette_std": 0.0001,
+      "inertia_mean": 205.1,
+      "inertia_std": 0.0,
+      "cluster_sizes": [
+        169,
+        151
+      ],
+      "runs": [
+        {
+          "seed": 42,
+          "silhouette": 0.1432,
+          "inertia": 205.1
+        },
+        {
+          "seed": 43,
+          "silhouette": 0.1434,
+          "inertia": 205.1
+        },
+        {
+          "seed": 44,
+          "silhouette": 0.1434,
+          "inertia": 205.1
+        }
+      ]
+    },
+    {
+      "k": 3,
+      "silhouette": 0.1158,
+      "inertia": 194.6,
+      "sec": 0.06,
+      "silhouette_mean": 0.1076,
+      "silhouette_std": 0.0074,
+      "inertia_mean": 198.4,
+      "inertia_std": 2.7,
+      "cluster_sizes": [
+        86,
+        82,
+        152
+      ],
+      "runs": [
+        {
+          "seed": 42,
+          "silhouette": 0.1158,
+          "inertia": 194.6
+        },
+        {
+          "seed": 43,
+          "silhouette": 0.1091,
+          "inertia": 200.4
+        },
+        {
+          "seed": 44,
+          "silhouette": 0.0978,
+          "inertia": 200.2
+        }
+      ]
+    },
+    {
+      "k": 4,
+      "silhouette": 0.0921,
+      "inertia": 189.2,
+      "sec": 0.08,
+      "silhouette_mean": 0.0814,
+      "silhouette_std": 0.0097,
+      "inertia_mean": 190.9,
+      "inertia_std": 2.9,
+      "cluster_sizes": [
+        54,
+        54,
+        63,
+        149
+      ],
+      "runs": [
+        {
+          "seed": 42,
+          "silhouette": 0.0921,
+          "inertia": 189.2
+        },
+        {
+          "seed": 43,
+          "silhouette": 0.0836,
+          "inertia": 188.5
+        },
+        {
+          "seed": 44,
+          "silhouette": 0.0685,
+          "inertia": 195.0
+        }
+      ]
+    },
+    {
+      "k": 5,
+      "silhouette": 0.0667,
+      "inertia": 186.8,
+      "sec": 0.07,
+      "silhouette_mean": 0.0782,
+      "silhouette_std": 0.0082,
+      "inertia_mean": 186.2,
+      "inertia_std": 0.5,
+      "cluster_sizes": [
+        47,
+        31,
+        50,
+        42,
+        150
+      ],
+      "runs": [
+        {
+          "seed": 42,
+          "silhouette": 0.0667,
+          "inertia": 186.8
+        },
+        {
+          "seed": 43,
+          "silhouette": 0.0844,
+          "inertia": 186.3
+        },
+        {
+          "seed": 44,
+          "silhouette": 0.0837,
+          "inertia": 185.6
+        }
+      ]
+    },
+    {
+      "k": 6,
+      "silhouette": 0.0756,
+      "inertia": 183.5,
+      "sec": 0.08,
+      "silhouette_mean": 0.0575,
+      "silhouette_std": 0.0313,
+      "inertia_mean": 182.0,
+      "inertia_std": 1.5,
+      "cluster_sizes": [
+        34,
+        66,
+        34,
+        19,
+        72,
+        95
+      ],
+      "runs": [
+        {
+          "seed": 42,
+          "silhouette": 0.0756,
+          "inertia": 183.5
+        },
+        {
+          "seed": 43,
+          "silhouette": 0.0134,
+          "inertia": 179.9
+        },
+        {
+          "seed": 44,
+          "silhouette": 0.0835,
+          "inertia": 182.7
+        }
+      ]
+    },
+    {
+      "k": 7,
+      "silhouette": 0.0917,
+      "inertia": 179.0,
+      "sec": 0.09,
+      "silhouette_mean": 0.0681,
+      "silhouette_std": 0.0323,
+      "inertia_mean": 178.7,
+      "inertia_std": 1.7,
+      "cluster_sizes": [
+        85,
+        14,
+        39,
+        29,
+        70,
+        16,
+        67
+      ],
+      "runs": [
+        {
+          "seed": 42,
+          "silhouette": 0.0917,
+          "inertia": 179.0
+        },
+        {
+          "seed": 43,
+          "silhouette": 0.0224,
+          "inertia": 176.4
+        },
+        {
+          "seed": 44,
+          "silhouette": 0.09,
+          "inertia": 180.5
+        }
+      ]
+    },
+    {
+      "k": 8,
+      "silhouette": 0.0895,
+      "inertia": 177.6,
+      "sec": 0.1,
+      "silhouette_mean": 0.0655,
+      "silhouette_std": 0.0279,
+      "inertia_mean": 176.5,
+      "inertia_std": 1.4,
+      "cluster_sizes": [
+        15,
+        22,
+        68,
+        15,
+        79,
+        25,
+        81,
+        15
+      ],
+      "runs": [
+        {
+          "seed": 42,
+          "silhouette": 0.0895,
+          "inertia": 177.6
+        },
+        {
+          "seed": 43,
+          "silhouette": 0.0264,
+          "inertia": 174.5
+        },
+        {
+          "seed": 44,
+          "silhouette": 0.0805,
+          "inertia": 177.5
+        }
+      ]
+    }
+  ],
+  "best": {
+    "criterion": "max silhouette (seed=42)",
+    "k": 2,
+    "silhouette": 0.1432,
+    "inertia": 205.1
+  },
+  "recommended": {
+    "k": 4,
+    "silhouette": 0.0921,
+    "inertia": 189.2,
+    "rule": "elbow: 相邻 k 的 inertia 相对降幅首次 < 0.03 的最小 k>=3; 并参考用户 group_id=4 组的业务解释"
+  }
+}
