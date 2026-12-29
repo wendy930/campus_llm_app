@@ -29,8 +29,8 @@ flowchart TB
 
 | 成员 | 角色 | 负责模块 | 负责文件 | 对应必做项 |
 |---|---|---|---|---|
-| wendy930 | ML/推荐侧 | 数据加载、分类、聚类、推荐、离线实验 | `ml/data.py`、`ml/supervised.py`、`ml/cluster.py`、`ml/recommend.py`、`ml/train.py`、`scripts/gen_data.py`、`reports/supervised.*`、`reports/cluster.*`、`reports/recommend.*` | 超参数实验、SocialMF/冷启动复现与改进、推荐缓存/P95 优化 |
-| zzzztttxxr | LLM/前端侧 | 大模型审核与解释、Web 接口、前端展示 | `ml/llm_client.py`、`app/main.py`（LLM/推荐接口与展示相关部分）、`app/static/index.html`、`reports/llm.*`、`docs/interface.md`（LLM/前端接口部分） | 审核结构化 JSON、证据回溯修复、重试与离线降级、推荐理由与审核证据的界面展示 |
+| wendy930 | ML/推荐侧 | 数据加载、分类、聚类、推荐、离线实验、性能优化 | `ml/data.py`、`ml/supervised.py`、`ml/cluster.py`、`ml/recommend.py`、`ml/train.py`、`scripts/gen_data.py`、`scripts/check_data.py`、`scripts/exp_*.py`、`scripts/bench_recommend_p95.py`、`reports/supervised.*`、`reports/cluster.*`、`reports/recommend.*`、`reports/data_check.md`、`reports/exp_*`、`reports/perf_recommend.*` | 数据与特征工程、超参数实验、SocialMF/冷启动复现与改进、推荐缓存与批处理、P95 优化 |
+| zzzztttxxr | LLM/前端侧 | 大模型审核与解释、Web 接口、前端展示、LLM 侧数据核对 | `ml/llm_client.py`、`app/main.py`（LLM/推荐接口与展示相关部分）、`app/static/index.html`、`reports/llm.*`、`docs/interface.md`（LLM/前端接口部分）、`docs/data_spec.md`（LLM 数据依赖部分）、`docs/llm_data_check.md` | 审核结构化 JSON、证据回溯修复、重试与离线降级、LLM 数据依赖核对、推荐理由与审核证据的界面展示 |
 
 ### 公共文件
 - `requirements.txt`
@@ -148,7 +148,7 @@ LLMClient(backend=None, base_url=None, model=None, api_key=None)
 | 发布内容 | 输入框 `#txt`、“发布”按钮、结果区 `#auditBox` | `publish()`：前端先去首尾空白，提交后展示审核标签、置信度、证据及“已发布/已拦截”，清空输入框并刷新审核记录；失败 `alert(detail)` | `POST /api/publish` | 提交 `{text}`；读取 `audit.label / audit.confidence / audit.evidence / published`。`normal` 才显示“已发布”，其他显示“已拦截” |
 | 推荐流 | `#k` 下拉（`5 / 10 / 20`，默认 `10`）、“刷新推荐”按钮、卡片容器 `#recs` | `rec()`：登录成功后自动调用，也可手动刷新；逐条渲染卡片；出错在卡片区显示 `detail` 或状态码 | `GET /api/recommend?user_id={uid}&k={k}` | 每张卡片显示 `title`、`category`、`score`、`reason`；`item_id` 在数据中但未显示。接口失败时显示错误文本，空列表显示“暂无推荐” |
 | 审核记录 | 表格 `#logs`，列为 内容 / 标签 / 置信度 / 证据 | 页面加载执行 `logs()`，每次发布成功后也执行；取到列表后 `.reverse()`，最新记录显示在最上方 | `GET /api/audit?limit=15` | 每行显示 `text` 的前 26 个字符、`label` 标签、`confidence`、`evidence`。记录只存在服务进程内存，重启后为空 |
-| 顶栏状态（非独立页面） | `#stat` | 加载时 `stats()`，之后每 15 秒刷新 | `GET /api/stats` | 实际只显示 `users / items / interactions / llm_model`；接口还返回 `llm_backend / warm_sec / cache_size`，页面暂未显示 |
+| 顶栏状态（非独立页面） | `#stat` | 加载时 `stats()`，之后每 15 秒刷新 | `GET /api/stats` | 实际只显示 `users / items / interactions / llm_model`；接口还返回 `llm_backend / warm_sec / cache_size / explain_cache_size`，页面暂未显示 |
 
 ### 5.2 HTTP 接口约定
 
@@ -157,17 +157,22 @@ LLMClient(backend=None, base_url=None, model=None, api_key=None)
 | `GET /` | 无 | `200`，`text/html`，返回 `app/static/index.html` | `/static` 挂载静态目录；页面样式与脚本均内联在 HTML |
 | `POST /api/login` | JSON：`{"user_id":"u0001"}` | `{"user_id":"u0001","name":"用户0001"}` | 用户须存在于 `data/users.csv`；否则 `404 {"detail":"user not found"}`，缺字段按空字符串处理同样失败 |
 | `POST /api/publish` | JSON：`{"text":"..."}` | `{"audit":{"label":...,"confidence":...,"evidence":...},"published":true 或 false}` | 服务端先 `strip()`；去除空白后长度 `<4` 返回 `400 {"detail":"text too short"}`；`published = (audit.label == "normal")`。每次成功调用都会追加审核记录，不论是否发布 |
-| `GET /api/recommend` | Query：`user_id`（必填）、`k`（可选整数，默认 `10`） | `[{item_id,title,category,score,reason}, ...]`，最多 `k` 条 | 用户不存在 `404 {"detail":"user not found"}`；缺 `user_id` 或 `k` 非整数等由 FastAPI 返回 `422`。基线对 `k` 无范围校验；`score` 为 ItemKNN 原始分数四舍五入到 4 位小数 |
+| `GET /api/recommend` | Query：`user_id`（必填）、`k`（可选整数，默认 `10`） | `[{item_id,title,category,score,reason}, ...]`，最多 `k` 条 | 用户不存在 `404 {"detail":"user not found"}`；缺 `user_id` 或 `k` 非整数等由 FastAPI 返回 `422`。单条接口未显式校验 `k` 的范围；候选已排除交互矩阵 `R` 中 `R[i, j] > 0` 的内容，`score` 为 ItemKNN 原始分数四舍五入到 4 位小数 |
+| `POST /api/recommend_batch` | JSON：`{"user_ids":["u0001","u0002"],"k":10}` | `{"u0001":[...],"u0002":[...]}`，每个值为与单条推荐相同的对象数组 | `user_ids` 必须是长度 1–100 的非空列表，否则 `400 {"detail":"user_ids must be a non-empty list (<=100)"}`；`k` 必须能转为整数且 `>=1`，否则 `400 {"detail":"k must be an integer"}` 或 `{"detail":"k must be >= 1"}`；任一用户不存在返回 `404 {"detail":"user not found: <user_id>"}`；重复 `user_id` 只返回一次，结果按首次出现顺序排列 |
 | `GET /api/audit` | Query：`limit`（整数，默认 `20`；前端传 `15`） | `[{text,label,confidence,evidence}, ...]` | 返回 `ENGINE["audit"][-limit:]`：按发布先后追加，切片内由旧到新；前端再反转为新到旧。仅内存保存，无分页/持久化；`limit` 无范围校验 |
-| `GET /api/stats` | 无 | `{"users":int,"items":int,"interactions":int,"llm_backend":str,"llm_model":str,"warm_sec":number 或 null,"cache_size":int}` | 基线实测 `users=320, items=60, interactions=5290, llm_backend="mock", llm_model="Qwen2.5-7B-Instruct", warm_sec=0.0`；`cache_size` 是 `ENGINE["cache"]` 当前键数 |
+| `GET /api/stats` | 无 | `{"users":int,"items":int,"interactions":int,"llm_backend":str,"llm_model":str,"warm_sec":number 或 null,"cache_size":int,"explain_cache_size":int}` | 数据规模与后端字段沿用原有响应，实测 `users=320, items=60, interactions=5290, llm_backend="mock", llm_model="Qwen2.5-7B-Instruct"`；`warm_sec` 为启动预热秒数，`cache_size` 为推荐结果缓存当前键数，`explain_cache_size` 为解释缓存当前键数 |
 
 `/api/audit` 的记录由 `/api/publish` 写入：后端保存 `{"text": text, **res}`，其中 `res` 是 `moderate(text)` 的返回对象，所以正常路径字段为 `text / label / confidence / evidence`。`/api/recommend` 的 `reason` 目前来自固定模板 `与你关注方向相近的《{category}》内容`，再交由 `explain` 生成展示文本；当前理由并非由推荐分数、交互记录或相似邻居等可核验证据逐项生成。
+
+推荐接口的性能优化现状：启动预热阶段拟合 ItemKNN，预计算完整评分矩阵 `S` 与各用户按 `R[i, j] == 0` 过滤并排序后的候选列表；推荐结果缓存 `ENGINE["cache"]` 为有界 LRU，按 `user_id:k` 保存序列化 JSON，默认最多 2000 项；解释缓存 `ENGINE["explain_cache"]` 按 `(user_id, item_id)` 保存理由文本，默认最多 10000 项。两者均在启动时清空，未实现基于数据更新的主动失效。`/api/recommend_batch` 复用同一内部流程逐个用户生成/读取结果，属于接口级批处理，不改变单条返回结构。
+
+候选不足 `k` 条时返回实际数量，没有未交互候选时返回空数组。按同步后的代码实测：`u0001` 的交互记录覆盖全部 60 条内容，排除已交互内容后返回空数组，属于预期结果；无交互记录的 `u0320` 不再返回空列表，请求 `k=5` 可返回 5 条候选。
 
 <a id="confirmed-contracts"></a>
 ## 6. 已确认的接口约定（原“需队友确认”逐项答复）
 
 以下三项由 LLM/前端侧确认，所确认内容为后续改造的稳定接口约定；本次文档修订不涉及业务代码。
 
-1. **推荐候选过滤 `R[i, j]`：确认 `== 0` 才符合“只保留未读候选”的设计意图。** `R` 是由交互日志构建的 0/1 隐式反馈矩阵，`R=1` 表示已交互，`R=0` 表示没有交互记录。当前 `app/main.py:79` 的 `R[i, j] > 0` 是待修复缺陷，会导致已交互内容再次出现在推荐结果中。基线实测中，`u0001, k=5` 返回的 5 条全部已交互；无交互记录的 `u0320` 返回空列表。后续应在 LLM/前端功能实现中改为 `== 0`（或等价的未交互判断），并重新验证排序、空结果与冷启动表现；应修正实现，不应仅调整注释。
+1. **推荐候选过滤 `R[i, j]`：确认 `== 0` 才符合“只保留未读候选”的设计意图，该约定已落实到同步后的实现。** `R` 是由交互日志构建的 0/1 隐式反馈矩阵，`R=1` 表示已交互，`R=0` 表示没有交互记录。早期基线在 `app/main.py` 使用 `R[i, j] > 0`，曾出现返回已交互内容、纯冷启动用户 `u0320` 返回空列表的问题；队友已在提交 `f9a9a02` 中修正为按 `R[i, j] == 0` 生成候选，并在启动预热阶段预计算候选列表。原“待修复缺陷”记录已随本次同步失效，接口约定保持为继续排除已交互内容。
 2. **`moderate` 的三个字段名保持稳定：`label / confidence / evidence`。** 后续补充 JSON 校验、重试与离线降级机制时，可以增加不破坏兼容性的附加字段，但不得删除或重命名这三个字段。`label` 仍为四类枚举；`confidence` 保持数值；`evidence` 对非正常内容应是非空且能在原文逐字找到的片段，对 `normal` 允许为空字符串。ML 报告当前依赖 `r["evidence"]` 非空且 `r["evidence"] in text` 的校验，因此修复抽取逻辑时也应确保下游校验兼容。
 3. **推荐理由字段名保持 `reason`。** `/api/recommend` 每条对象继续使用 `item_id / title / category / score / reason`，前端继续渲染 `x.reason`；`reason` 保持为字符串，不改为对象或更名。后续若增加证据列表、命中原因等可解释性信息，应另行新增字段并保持向后兼容。
