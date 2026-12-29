@@ -132,3 +132,40 @@
 ### 4.5 当前未进入模型的特征
 
 - `context.csv` 的时段、设备、是否晚间，以及 D1 的 `action`、`dwell_sec`，目前未被 `build_matrix` / 各模型使用，可作为后续特征工程扩展方向。
+
+
+## 5. LLM 审核模块的数据依赖（LLM/前端侧补充）
+
+> 本节说明 D2 文本语料与 `ml/llm_client.py` 的数据对接关系，核对明细见 `docs/llm_data_check.md`。
+
+### 5.1 输入字段与评价字段
+
+| `texts.csv` 字段 | 是否传入审核模块 | 在 LLM 审核链路中的作用 |
+|---|---|---|
+| `text` | 是，唯一业务入参 | 以原始字符串传入 `LLMClient.moderate(text)`；也是审核证据的唯一原文来源 |
+| `label` | 否 | 仅用于 `ml/train.py` 的 `run_llm` 与预测标签比较并计算 Accuracy、Macro-F1；不进入提示词，不作为特征 |
+| `label_source` | 否 | 标注组来源，仅用于数据质量分析；审核模块不读取该字段，当前 LLM 报告未按 `groupA/groupB` 分层 |
+| `text_id` | 否 | 仅用于样本标识与结果关联；`moderate` 的返回值不含该字段，需由调用方在外部关联 |
+
+- `moderate` 的输出字段为 `label / confidence / evidence`，分别对应预测类别、置信度与可回溯证据片段；评测只使用 `label`，`confidence` 与 `evidence` 不参与 Accuracy、Macro-F1 计算。
+- 评测取 `texts.csv` 的前 200 行（生成脚本已使用固定种子打乱行顺序）。`moderate` 对输入只进行模型判定，不读取该行的 `label` 或 `label_source`；`groupB` 标签噪声会保留在评价标签中。
+- `LLMClient.explain(user_id, item_title, reason)` 不直接读取 `texts.csv`，其输入来自在线服务中的用户、推荐内容标题及推荐依据；它属于推荐解释，不属于文本审核的数据依赖。
+
+### 5.2 证据片段的来源
+
+1. 审核后端先返回包含 `label / confidence / evidence` 的 JSON 文本；但 `moderate` 解析后会在返回前统一执行 `obj["evidence"] = extract_evidence(text, obj.get("label", "normal"))`，覆盖后端给出的证据字段。
+2. 最终返回的 `evidence` 来自本地 `extract_evidence`：预测为 `normal` 时为空字符串 `""`；预测为 `ad / abuse / privacy` 时为 `text[:12]`，即输入原文的前 12 个字符。它不读取 `label` 或 `label_source`，也不是数据文件中的既有字段。
+3. `ml/train.py` 的回溯口径为 `r["evidence"] and r["evidence"] in t["text"]`：证据须非空且为对应原文的连续子串；`normal` 预测的空证据不计入通过数。基线 `reports/llm.json` 的 `evidence_in_text` 为 `96/200`。
+
+### 5.3 后端切换环境变量
+
+`LLMClient()` 在 `ml/train.py` 的 `run_llm` 与 `app/main.py` 中均以无参方式构造，因此运行进程的环境变量决定审核后端；显式构造参数优先于环境变量，其次取内置后端配置。
+
+| 环境变量 | 作用 | 默认值或可选值 |
+|---|---|---|
+| `LLM_BACKEND` | 选择后端，不区分大小写 | 未设置时为 `mock`（离线规则模拟）；可选 `dashscope / deepseek / zhipu / local / ollama` |
+| `LLM_BASE_URL` | 覆盖 OpenAI 兼容服务地址 | 未设置时取对应后端内置地址；`local` 默认 `http://127.0.0.1:8000/v1`，`ollama` 默认 `http://127.0.0.1:11434/v1` |
+| `LLM_MODEL` | 覆盖模型名 | 未设置时取对应后端默认模型；如 `deepseek-chat`、`glm-4-9b-chat`、`qwen2.5:7b`、`Qwen2.5-7B-Instruct` |
+| `LLM_API_KEY` | 远端 OpenAI 兼容接口的 Bearer 凭据 | 未设置时为 `EMPTY`；`mock` 不使用该凭据，真实云端后端需按平台填写 |
+
+当前默认运行 `LLM_BACKEND=mock` 时不发起网络请求，`LLM_BASE_URL`、`LLM_MODEL` 不影响规则执行；但由于 `PROFILES` 未单独登记 `mock`，实例的 `.model` 与 `.base_url` 元数据会回退为 `local` 的默认值（`Qwen2.5-7B-Instruct`、`http://127.0.0.1:8000/v1`）。因此报告中的 `model` 名称不代表离线规则实际调用了该模型；后端切换与各后端内置地址详见 `docs/interface.md` 第 4.1 节。
