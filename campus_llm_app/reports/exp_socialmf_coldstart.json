@@ -1,0 +1,574 @@
+{
+  "meta": {
+    "script": "scripts/exp_socialmf_coldstart.py",
+    "data_dir": "data",
+    "epochs": 40,
+    "k_neighbors": 16,
+    "leave_out": "per-user random 8:2 holdout, seed=42, min 1 item held out",
+    "min_inter": 3,
+    "top_k": 10,
+    "seed": 42,
+    "numpy": "2.4.6",
+    "categories": [
+      "二手交易",
+      "失物招领",
+      "社团活动",
+      "讲座信息",
+      "课程资料"
+    ]
+  },
+  "baseline": {
+    "popularity": {
+      "p@10": 0.1278,
+      "r@10": 0.4216,
+      "cold_p@10": 0.03,
+      "cold_users": 20,
+      "cold_hits": 6,
+      "sec": 0.0
+    },
+    "itemknn": {
+      "p@10": 0.2153,
+      "r@10": 0.7103,
+      "cold_p@10": 0.045,
+      "cold_users": 20,
+      "cold_hits": 9,
+      "sec": 0.0
+    },
+    "mf": {
+      "p@10": 0.1781,
+      "r@10": 0.5876,
+      "cold_p@10": 0.02,
+      "cold_users": 20,
+      "cold_hits": 4,
+      "sec": 2.6,
+      "social_penalty": 334.34,
+      "mean_p_norm": 0.836
+    },
+    "socialmf": {
+      "p@10": 0.1422,
+      "r@10": 0.4691,
+      "cold_p@10": 0.01,
+      "cold_users": 20,
+      "cold_hits": 2,
+      "sec": 3.01,
+      "social_penalty": 5731.74,
+      "mean_p_norm": 1.324
+    }
+  },
+  "final_core": {
+    "p@10": 0.1963,
+    "r@10": 0.6474,
+    "cold_p@10": 0.05,
+    "cold_users": 20,
+    "cold_hits": 10,
+    "sec": 3.05,
+    "alpha": 0.6,
+    "cold_min_inter": 3,
+    "social_penalty": 58.44,
+    "mean_p_norm": 0.785
+  },
+  "cold_start_analysis": {
+    "users": 320,
+    "items": 60,
+    "interactions": 5290,
+    "train_interactions": 4320,
+    "test_interactions": 970,
+    "cold_min_inter": 3,
+    "n_cold_users": 20,
+    "n_cold_with_test": 17,
+    "max_attainable_cold_p@10": 0.085,
+    "raw_social_rows": 971,
+    "undirected_social_edges": 971,
+    "W_nonzero_entries": 1942,
+    "W_density": 0.01896,
+    "W_offdiag_density": 0.01902,
+    "degree_min": 1,
+    "degree_max": 15,
+    "degree_mean": 6.069,
+    "weighted_degree_mean": 3.92,
+    "edge_weight_min": 0.3,
+    "edge_weight_max": 0.999,
+    "edge_weight_mean": 0.6459,
+    "cold_degree_mean": 6.45,
+    "cold_weighted_degree_mean": 4.146,
+    "warm_degree_mean": 6.043,
+    "warm_weighted_degree_mean": 3.905,
+    "cold_cold_undirected_edges": 4,
+    "corr_train_count_vs_social_degree": -0.0502,
+    "corr_train_count_vs_weighted_degree": -0.0852,
+    "cold_user_stats": [
+      {
+        "user_id": "u0231",
+        "train_interactions": 2,
+        "test_interactions": 1,
+        "social_degree": 8,
+        "weighted_degree": 4.325,
+        "mean_edge_weight": 0.541,
+        "max_edge_weight": 0.859
+      },
+      {
+        "user_id": "u0244",
+        "train_interactions": 2,
+        "test_interactions": 1,
+        "social_degree": 6,
+        "weighted_degree": 4.458,
+        "mean_edge_weight": 0.743,
+        "max_edge_weight": 0.977
+      },
+      {
+        "user_id": "u0256",
+        "train_interactions": 2,
+        "test_interactions": 1,
+        "social_degree": 7,
+        "weighted_degree": 4.76,
+        "mean_edge_weight": 0.68,
+        "max_edge_weight": 0.944
+      },
+      {
+        "user_id": "u0261",
+        "train_interactions": 1,
+        "test_interactions": 1,
+        "social_degree": 8,
+        "weighted_degree": 5.201,
+        "mean_edge_weight": 0.65,
+        "max_edge_weight": 0.943
+      },
+      {
+        "user_id": "u0263",
+        "train_interactions": 2,
+        "test_interactions": 1,
+        "social_degree": 4,
+        "weighted_degree": 2.122,
+        "mean_edge_weight": 0.53,
+        "max_edge_weight": 0.698
+      },
+      {
+        "user_id": "u0272",
+        "train_interactions": 2,
+        "test_interactions": 1,
+        "social_degree": 6,
+        "weighted_degree": 3.975,
+        "mean_edge_weight": 0.662,
+        "max_edge_weight": 0.852
+      },
+      {
+        "user_id": "u0276",
+        "train_interactions": 2,
+        "test_interactions": 1,
+        "social_degree": 15,
+        "weighted_degree": 8.892,
+        "mean_edge_weight": 0.593,
+        "max_edge_weight": 0.907
+      },
+      {
+        "user_id": "u0277",
+        "train_interactions": 1,
+        "test_interactions": 1,
+        "social_degree": 7,
+        "weighted_degree": 3.743,
+        "mean_edge_weight": 0.535,
+        "max_edge_weight": 0.904
+      },
+      {
+        "user_id": "u0278",
+        "train_interactions": 2,
+        "test_interactions": 1,
+        "social_degree": 6,
+        "weighted_degree": 3.761,
+        "mean_edge_weight": 0.627,
+        "max_edge_weight": 0.938
+      },
+      {
+        "user_id": "u0284",
+        "train_interactions": 2,
+        "test_interactions": 1,
+        "social_degree": 2,
+        "weighted_degree": 1.069,
+        "mean_edge_weight": 0.535,
+        "max_edge_weight": 0.644
+      },
+      {
+        "user_id": "u0286",
+        "train_interactions": 1,
+        "test_interactions": 0,
+        "social_degree": 9,
+        "weighted_degree": 5.57,
+        "mean_edge_weight": 0.619,
+        "max_edge_weight": 0.9
+      },
+      {
+        "user_id": "u0287",
+        "train_interactions": 1,
+        "test_interactions": 1,
+        "social_degree": 7,
+        "weighted_degree": 4.818,
+        "mean_edge_weight": 0.688,
+        "max_edge_weight": 0.859
+      },
+      {
+        "user_id": "u0298",
+        "train_interactions": 1,
+        "test_interactions": 1,
+        "social_degree": 7,
+        "weighted_degree": 4.406,
+        "mean_edge_weight": 0.629,
+        "max_edge_weight": 0.982
+      },
+      {
+        "user_id": "u0301",
+        "train_interactions": 2,
+        "test_interactions": 1,
+        "social_degree": 5,
+        "weighted_degree": 4.411,
+        "mean_edge_weight": 0.882,
+        "max_edge_weight": 0.988
+      },
+      {
+        "user_id": "u0307",
+        "train_interactions": 1,
+        "test_interactions": 0,
+        "social_degree": 5,
+        "weighted_degree": 3.276,
+        "mean_edge_weight": 0.655,
+        "max_edge_weight": 0.82
+      },
+      {
+        "user_id": "u0309",
+        "train_interactions": 1,
+        "test_interactions": 1,
+        "social_degree": 5,
+        "weighted_degree": 3.389,
+        "mean_edge_weight": 0.678,
+        "max_edge_weight": 0.856
+      },
+      {
+        "user_id": "u0310",
+        "train_interactions": 1,
+        "test_interactions": 1,
+        "social_degree": 3,
+        "weighted_degree": 1.396,
+        "mean_edge_weight": 0.465,
+        "max_edge_weight": 0.685
+      },
+      {
+        "user_id": "u0312",
+        "train_interactions": 1,
+        "test_interactions": 1,
+        "social_degree": 6,
+        "weighted_degree": 3.686,
+        "mean_edge_weight": 0.614,
+        "max_edge_weight": 0.995
+      },
+      {
+        "user_id": "u0319",
+        "train_interactions": 2,
+        "test_interactions": 1,
+        "social_degree": 7,
+        "weighted_degree": 5.553,
+        "mean_edge_weight": 0.793,
+        "max_edge_weight": 0.969
+      },
+      {
+        "user_id": "u0320",
+        "train_interactions": 0,
+        "test_interactions": 0,
+        "social_degree": 6,
+        "weighted_degree": 4.102,
+        "mean_edge_weight": 0.684,
+        "max_edge_weight": 0.94
+      }
+    ]
+  },
+  "social_regularizer_evidence": {
+    "objective": "min ||R-PQ^T||^2 + lam*(||P||^2+||Q||^2) + alpha*sum_ij W_ij*||P_i-P_j||^2",
+    "code_location": "ml/recommend.py::SocialMF.fit（修改前社交更新在第 94-96 行）",
+    "code_update": "修改前: diff = sum_j W_ij*(P_i-P_j); P_i += lr*alpha*diff",
+    "correct_descent_update": "P_i -= 2*lr*alpha*sum_j W_ij*(P_i-P_j)；把因子 2 吸收到 alpha 后为 P_i -= lr*alpha*diff",
+    "gradient_derivation": "∂J_social/∂P_i = 2*alpha*sum_j W_ij*(P_i-P_j)",
+    "sign_matches_docstring_before_fix": false,
+    "core_fixed_in_ml_recommend": true,
+    "final_core_update": "P_i -= lr*alpha*diff（已写入 ml/recommend.py::SocialMF.fit）",
+    "synthetic_check": {
+      "W_ij": 1.0,
+      "lr": 0.1,
+      "alpha": 0.5,
+      "P_i_before": [
+        1.0,
+        0.0
+      ],
+      "P_j": [
+        0.0,
+        0.0
+      ],
+      "diff": [
+        1.0,
+        0.0
+      ],
+      "code_update": [
+        1.05,
+        0.0
+      ],
+      "code_social_penalty_before": 1.0,
+      "code_social_penalty_after": 1.1025,
+      "gradient_descent_update": [
+        0.9,
+        0.0
+      ],
+      "gradient_descent_penalty_after": 0.81
+    },
+    "empirical_penalty_and_norm": {
+      "mf_alpha0": {
+        "social_penalty": 334.34,
+        "mean_p_norm": 0.836
+      },
+      "socialmf_original_alpha0.6": {
+        "social_penalty": 5731.74,
+        "mean_p_norm": 1.324
+      },
+      "socialmf_fixed_alpha0.6": {
+        "social_penalty": 58.44,
+        "mean_p_norm": 0.785
+      },
+      "socialmf_fixed_alpha1.0": {
+        "social_penalty": 27.42,
+        "mean_p_norm": 0.778
+      },
+      "socialmf_final_core_alpha0.6_with_category_fallback": {
+        "social_penalty": 58.44,
+        "mean_p_norm": 0.785
+      }
+    },
+    "original_alpha_sensitivity": [
+      {
+        "p@10": 0.1781,
+        "r@10": 0.5876,
+        "cold_p@10": 0.02,
+        "cold_users": 20,
+        "cold_hits": 4,
+        "alpha": 0.0,
+        "social_penalty": 334.34,
+        "mean_p_norm": 0.836
+      },
+      {
+        "p@10": 0.1694,
+        "r@10": 0.5588,
+        "cold_p@10": 0.02,
+        "cold_users": 20,
+        "cold_hits": 4,
+        "alpha": 0.1,
+        "social_penalty": 495.87,
+        "mean_p_norm": 0.862
+      },
+      {
+        "p@10": 0.1575,
+        "r@10": 0.5196,
+        "cold_p@10": 0.01,
+        "cold_users": 20,
+        "cold_hits": 2,
+        "alpha": 0.3,
+        "social_penalty": 1205.39,
+        "mean_p_norm": 0.956
+      },
+      {
+        "p@10": 0.1422,
+        "r@10": 0.4691,
+        "cold_p@10": 0.01,
+        "cold_users": 20,
+        "cold_hits": 2,
+        "alpha": 0.6,
+        "social_penalty": 5731.74,
+        "mean_p_norm": 1.324
+      },
+      {
+        "p@10": 0.1197,
+        "r@10": 0.3948,
+        "cold_p@10": 0.01,
+        "cold_users": 20,
+        "cold_hits": 2,
+        "alpha": 1.0,
+        "social_penalty": 61941.51,
+        "mean_p_norm": 2.963
+      }
+    ],
+    "fixed_alpha_sensitivity": [
+      {
+        "p@10": 0.1838,
+        "r@10": 0.6062,
+        "cold_p@10": 0.02,
+        "cold_users": 20,
+        "cold_hits": 4,
+        "alpha": 0.1,
+        "sec": 3.02,
+        "social_penalty": 232.99,
+        "mean_p_norm": 0.819
+      },
+      {
+        "p@10": 0.1906,
+        "r@10": 0.6289,
+        "cold_p@10": 0.02,
+        "cold_users": 20,
+        "cold_hits": 4,
+        "alpha": 0.3,
+        "sec": 2.99,
+        "social_penalty": 124.1,
+        "mean_p_norm": 0.798
+      },
+      {
+        "p@10": 0.195,
+        "r@10": 0.6433,
+        "cold_p@10": 0.03,
+        "cold_users": 20,
+        "cold_hits": 6,
+        "alpha": 0.6,
+        "sec": 3.03,
+        "social_penalty": 58.44,
+        "mean_p_norm": 0.785
+      },
+      {
+        "p@10": 0.1969,
+        "r@10": 0.6495,
+        "cold_p@10": 0.04,
+        "cold_users": 20,
+        "cold_hits": 8,
+        "alpha": 1.0,
+        "sec": 3.0,
+        "social_penalty": 27.42,
+        "mean_p_norm": 0.778
+      },
+      {
+        "p@10": 0.1941,
+        "r@10": 0.6402,
+        "cold_p@10": 0.035,
+        "cold_users": 20,
+        "cold_hits": 7,
+        "alpha": 1.5,
+        "sec": 3.02,
+        "social_penalty": 13.48,
+        "mean_p_norm": 0.775
+      }
+    ]
+  },
+  "improvements": {
+    "fallback_definition": "仅把训练集交互数 < 3 的冷启动用户分数行替换为兜底分数；其他用户保持原模型分数。",
+    "content_fallback": "用户训练集交互类目计数 + 1e-3 * 全局物品热度(归一化)作为类目内排序和零交互兜底。",
+    "cold_social_weight": "固定 alpha=0.6 时，冷启动用户社交正则系数乘以 2.0。",
+    "selection_rule": "冷启动 P@10 优先；并列时优先改动更少的修正方向(默认alpha=0.6)+冷启动类目兜底（不做冷启动社交加权、不调 alpha）；其次看整体 P@10。",
+    "core_implementation": "ml/recommend.py::SocialMF 已修正社交正则更新方向；fit 新增可选 item_categories/min_inter，score 对冷启动用户使用类目内容+热度兜底。",
+    "final_core_matches_manual_fallback": true,
+    "variants": [
+      {
+        "p@10": 0.1422,
+        "r@10": 0.4691,
+        "cold_p@10": 0.01,
+        "cold_users": 20,
+        "cold_hits": 2,
+        "name": "socialmf_baseline",
+        "desc": "历史核心 SocialMF(alpha=0.6,旧方向,无兜底)"
+      },
+      {
+        "p@10": 0.1434,
+        "r@10": 0.4732,
+        "cold_p@10": 0.03,
+        "cold_users": 20,
+        "cold_hits": 6,
+        "name": "cold_popularity_fallback",
+        "desc": "冷启动用户直接按训练集物品热度排序"
+      },
+      {
+        "p@10": 0.1444,
+        "r@10": 0.4763,
+        "cold_p@10": 0.045,
+        "cold_users": 20,
+        "cold_hits": 9,
+        "name": "cold_itemknn_fallback",
+        "desc": "冷启动用户直接用 ItemKNN 评分"
+      },
+      {
+        "p@10": 0.195,
+        "r@10": 0.6433,
+        "cold_p@10": 0.03,
+        "cold_users": 20,
+        "cold_hits": 6,
+        "name": "socialmf_fixed_alpha0.6",
+        "desc": "最终核心 SocialMF(修正方向 alpha=0.6,无兜底)"
+      },
+      {
+        "p@10": 0.1969,
+        "r@10": 0.6495,
+        "cold_p@10": 0.04,
+        "cold_users": 20,
+        "cold_hits": 8,
+        "name": "socialmf_fixed_alpha1.0",
+        "desc": "最终核心 SocialMF(修正方向 alpha=1.0,无兜底)"
+      },
+      {
+        "p@10": 0.1988,
+        "r@10": 0.6557,
+        "cold_p@10": 0.04,
+        "cold_users": 20,
+        "cold_hits": 8,
+        "name": "socialmf_fixed_alpha0.6_cold_weight2.0",
+        "desc": "修正方向(alpha=0.6)+冷启动用户社交权重x2",
+        "cold_mult": 2.0
+      },
+      {
+        "p@10": 0.1994,
+        "r@10": 0.6577,
+        "cold_p@10": 0.05,
+        "cold_users": 20,
+        "cold_hits": 10,
+        "name": "socialmf_fixed_alpha0.6_cold_weight2.0_plus_content",
+        "desc": "修正方向(alpha=0.6)+冷启动社交权重x2+冷启动类目兜底",
+        "cold_mult": 2.0
+      },
+      {
+        "p@10": 0.1963,
+        "r@10": 0.6474,
+        "cold_p@10": 0.05,
+        "cold_users": 20,
+        "cold_hits": 10,
+        "name": "socialmf_fixed_alpha0.6_plus_category",
+        "desc": "修正方向(默认alpha=0.6)+冷启动类目内容兜底"
+      },
+      {
+        "p@10": 0.1975,
+        "r@10": 0.6515,
+        "cold_p@10": 0.05,
+        "cold_users": 20,
+        "cold_hits": 10,
+        "name": "socialmf_fixed_alpha1.0_plus_category",
+        "desc": "修正方向(alpha=1.0)+冷启动类目内容兜底"
+      },
+      {
+        "p@10": 0.1447,
+        "r@10": 0.4773,
+        "cold_p@10": 0.05,
+        "cold_users": 20,
+        "cold_hits": 10,
+        "name": "socialmf_baseline_plus_category",
+        "desc": "原方向(alpha=0.6)+冷启动类目内容兜底"
+      },
+      {
+        "p@10": 0.1963,
+        "r@10": 0.6474,
+        "cold_p@10": 0.05,
+        "cold_users": 20,
+        "cold_hits": 10,
+        "name": "socialmf_final_core",
+        "desc": "最终核心 RC.SocialMF（真实代码：修正方向 alpha=0.6 + 冷启动类目兜底）",
+        "cold_min_inter": 3
+      }
+    ],
+    "recommended": {
+      "name": "socialmf_final_core",
+      "cold_p@10": 0.05,
+      "p@10": 0.1963
+    }
+  },
+  "notes": [
+    "baseline.socialmf 由脚本内 LegacySignSocialMF 复现修改前的旧行为，用于前后对照（cold_p@10=0.01 与旧 reports/recommend.json 一致）。",
+    "final_core 为修改后的真实核心 ml/recommend.py::SocialMF（修正方向 alpha=0.6 + 冷启动类目兜底）结果。",
+    "本次复现的 mf/socialmf 整体 P@10 与 reports/recommend.json 中初始记录略有差异（0.1781 vs 0.1659、0.1422 vs 0.1569），但冷启动指标一致；旧报告可能是初始提交时的运行结果。",
+    "冷启动测试集只有 17 个用户有可命中的测试物品，样本量小；P@10 差异 0.01 约等于 2 个命中，结论需谨慎。"
+  ]
+}

@@ -1,0 +1,394 @@
+{
+  "meta": {
+    "script": "scripts/bench_recommend_p95.py",
+    "data_dir": "data",
+    "warm_samples": 300,
+    "breakdown_samples": 200,
+    "http_floor_samples": 200,
+    "k": 10,
+    "numpy": "2.4.6",
+    "llm_backend": "mock",
+    "llm_model": "Qwen2.5-7B-Instruct",
+    "comparators": {
+      "baseline": "脚本内冻结的 legacy_recommend()（复现修改前 app/main.py）",
+      "optimized": "当前真实 app/main.py（修正过滤 + 启动预计算 + 有界结果/解释缓存 + 批量接口）"
+    },
+    "method": {
+      "http": "基线与优化后的 legacy/新路由挂在同一个 FastAPI app、同一个 TestClient 下；优化后的基线包装路由直接调用 legacy_recommend 并在每轮冷请求前清空旧缓存。",
+      "http_floor": "同一 app 的 /ping 空路由用于估计 TestClient/HTTP 固定开销。",
+      "device": "本机 Windows，D:\\Anaconda3\\python.exe，无网络 mock LLM"
+    }
+  },
+  "startup_one_time": {
+    "data_load": {
+      "n": 5,
+      "mean_ms": 53.7889,
+      "p50_ms": 55.8478,
+      "p95_ms": 63.935,
+      "p99_ms": 65.2324,
+      "min_ms": 42.9926,
+      "max_ms": 65.5567
+    },
+    "build_R": {
+      "n": 20,
+      "mean_ms": 2.0192,
+      "p50_ms": 1.898,
+      "p95_ms": 2.4656,
+      "p99_ms": 2.6236,
+      "min_ms": 1.7653,
+      "max_ms": 2.6631
+    },
+    "build_W": {
+      "n": 20,
+      "mean_ms": 1.0213,
+      "p50_ms": 0.9614,
+      "p95_ms": 1.2578,
+      "p99_ms": 1.3695,
+      "min_ms": 0.9008,
+      "max_ms": 1.3974
+    },
+    "itemknn_fit": {
+      "n": 20,
+      "mean_ms": 0.0969,
+      "p50_ms": 0.0902,
+      "p95_ms": 0.1537,
+      "p99_ms": 0.2231,
+      "min_ms": 0.0733,
+      "max_ms": 0.2405
+    },
+    "precompute_score_matrix": {
+      "n": 20,
+      "mean_ms": 0.8281,
+      "p50_ms": 0.8577,
+      "p95_ms": 1.0631,
+      "p99_ms": 1.2101,
+      "min_ms": 0.5063,
+      "max_ms": 1.2468
+    },
+    "precompute_candidates_legacy": {
+      "n": 5,
+      "mean_ms": 10.3314,
+      "p50_ms": 11.0152,
+      "p95_ms": 11.1632,
+      "p99_ms": 11.1737,
+      "min_ms": 7.5383,
+      "max_ms": 11.1763
+    },
+    "precompute_candidates_fixed": {
+      "n": 5,
+      "mean_ms": 12.4197,
+      "p50_ms": 12.1807,
+      "p95_ms": 13.0645,
+      "p99_ms": 13.1364,
+      "min_ms": 12.0164,
+      "max_ms": 13.1544
+    },
+    "build_items_map": {
+      "n": 20,
+      "mean_ms": 0.0166,
+      "p50_ms": 0.0103,
+      "p95_ms": 0.0637,
+      "p99_ms": 0.078,
+      "min_ms": 0.01,
+      "max_ms": 0.0816
+    },
+    "build_user_set": {
+      "n": 20,
+      "mean_ms": 0.0614,
+      "p50_ms": 0.0569,
+      "p95_ms": 0.0696,
+      "p99_ms": 0.1207,
+      "min_ms": 0.0437,
+      "max_ms": 0.1335
+    },
+    "full_startup_prototype": {
+      "n": 5,
+      "mean_ms": 73.4998,
+      "p50_ms": 71.2512,
+      "p95_ms": 81.6802,
+      "p99_ms": 83.3552,
+      "min_ms": 69.0087,
+      "max_ms": 83.7739
+    },
+    "final_app_warm": {
+      "n": 5,
+      "mean_ms": 13.0894,
+      "p50_ms": 13.3285,
+      "p95_ms": 13.4021,
+      "p99_ms": 13.4055,
+      "min_ms": 12.0825,
+      "max_ms": 13.4064
+    }
+  },
+  "http_floor_ping": {
+    "n": 200,
+    "mean_ms": 2.8796,
+    "p50_ms": 2.6892,
+    "p95_ms": 4.0127,
+    "p99_ms": 4.7463,
+    "min_ms": 1.9849,
+    "max_ms": 6.5425
+  },
+  "baseline_http": {
+    "n": 300,
+    "mean_ms": 4.277,
+    "p50_ms": 4.1511,
+    "p95_ms": 5.7712,
+    "p99_ms": 7.0198,
+    "min_ms": 3.022,
+    "max_ms": 10.6939
+  },
+  "optimized_http": {
+    "n": 300,
+    "mean_ms": 3.3226,
+    "p50_ms": 3.0785,
+    "p95_ms": 4.7883,
+    "p99_ms": 5.4938,
+    "min_ms": 2.2043,
+    "max_ms": 5.7612
+  },
+  "baseline_http_warm": {
+    "n": 300,
+    "mean_ms": 3.3593,
+    "p50_ms": 3.1334,
+    "p95_ms": 4.9799,
+    "p99_ms": 6.1373,
+    "min_ms": 2.2609,
+    "max_ms": 9.3912
+  },
+  "optimized_http_warm": {
+    "n": 300,
+    "mean_ms": 3.1774,
+    "p50_ms": 2.856,
+    "p95_ms": 4.8989,
+    "p99_ms": 5.8853,
+    "min_ms": 2.136,
+    "max_ms": 18.4495
+  },
+  "baseline_direct": {
+    "n": 300,
+    "mean_ms": 1.2222,
+    "p50_ms": 0.9846,
+    "p95_ms": 2.4395,
+    "p99_ms": 5.4317,
+    "min_ms": 0.6639,
+    "max_ms": 11.1047
+  },
+  "optimized_direct": {
+    "n": 300,
+    "mean_ms": 0.1089,
+    "p50_ms": 0.1265,
+    "p95_ms": 0.1416,
+    "p99_ms": 0.2406,
+    "min_ms": 0.0087,
+    "max_ms": 0.4217
+  },
+  "baseline_direct_warm": {
+    "n": 300,
+    "mean_ms": 0.0656,
+    "p50_ms": 0.0577,
+    "p95_ms": 0.086,
+    "p99_ms": 0.1088,
+    "min_ms": 0.0547,
+    "max_ms": 0.1498
+  },
+  "optimized_direct_warm": {
+    "n": 300,
+    "mean_ms": 0.0034,
+    "p50_ms": 0.0033,
+    "p95_ms": 0.0037,
+    "p99_ms": 0.0055,
+    "min_ms": 0.0032,
+    "max_ms": 0.0114
+  },
+  "baseline_audit": {
+    "returned_items": 2624,
+    "seen_items": 2624,
+    "seen_ratio_of_returned": 1.0,
+    "empty_users": 1,
+    "users_with_len_lt_k": 136,
+    "u0320_len": 0
+  },
+  "optimized_audit": {
+    "returned_items": 3079,
+    "seen_items": 0,
+    "seen_ratio_of_returned": 0.0,
+    "empty_users": 10,
+    "users_with_len_lt_k": 14,
+    "u0320_len": 10
+  },
+  "legacy_vs_final_changed_users": 320,
+  "baseline_request_breakdown_ms": {
+    "user_lookup": {
+      "n": 200,
+      "mean_ms": 0.0429,
+      "p50_ms": 0.0435,
+      "p95_ms": 0.055,
+      "p99_ms": 0.0686,
+      "min_ms": 0.0313,
+      "max_ms": 0.0757
+    },
+    "cache_check": {
+      "n": 200,
+      "mean_ms": 0.0012,
+      "p50_ms": 0.0012,
+      "p95_ms": 0.0018,
+      "p99_ms": 0.0029,
+      "min_ms": 0.0006,
+      "max_ms": 0.0048
+    },
+    "score_matrix": {
+      "n": 200,
+      "mean_ms": 0.6886,
+      "p50_ms": 0.7407,
+      "p95_ms": 0.8756,
+      "p99_ms": 0.9761,
+      "min_ms": 0.4932,
+      "max_ms": 1.113
+    },
+    "rank_and_filter": {
+      "n": 200,
+      "mean_ms": 0.0389,
+      "p50_ms": 0.0396,
+      "p95_ms": 0.0505,
+      "p99_ms": 0.0681,
+      "min_ms": 0.0264,
+      "max_ms": 0.2013
+    },
+    "build_items_map": {
+      "n": 200,
+      "mean_ms": 0.0111,
+      "p50_ms": 0.0112,
+      "p95_ms": 0.0149,
+      "p99_ms": 0.0173,
+      "min_ms": 0.0076,
+      "max_ms": 0.0269
+    },
+    "llm_explain": {
+      "n": 200,
+      "mean_ms": 0.0833,
+      "p50_ms": 0.0882,
+      "p95_ms": 0.1122,
+      "p99_ms": 0.1266,
+      "min_ms": 0.0382,
+      "max_ms": 0.1577
+    },
+    "json_encode": {
+      "n": 200,
+      "mean_ms": 0.0458,
+      "p50_ms": 0.0469,
+      "p95_ms": 0.0629,
+      "p99_ms": 0.0688,
+      "min_ms": 0.024,
+      "max_ms": 0.0725
+    },
+    "total": {
+      "n": 200,
+      "mean_ms": 0.9149,
+      "p50_ms": 0.9748,
+      "p95_ms": 1.165,
+      "p99_ms": 1.2921,
+      "min_ms": 0.6246,
+      "max_ms": 1.3903
+    }
+  },
+  "baseline_replica_mismatch_20_users": 0,
+  "equivalence_optimized_vs_legacy_fixed_filter_320_users_mismatch": 0,
+  "batch_http": {
+    "1": {
+      "single_total_ms": {
+        "n": 5,
+        "mean_ms": 3.0087,
+        "p50_ms": 2.8894,
+        "p95_ms": 3.8234,
+        "p99_ms": 3.965,
+        "min_ms": 2.4038,
+        "max_ms": 4.0004
+      },
+      "batch_total_ms": {
+        "n": 5,
+        "mean_ms": 3.4704,
+        "p50_ms": 2.9022,
+        "p95_ms": 4.5896,
+        "p99_ms": 4.6104,
+        "min_ms": 2.4497,
+        "max_ms": 4.6156
+      },
+      "speedup_p50_x": 1.0,
+      "speedup_p95_x": 0.83
+    },
+    "8": {
+      "single_total_ms": {
+        "n": 5,
+        "mean_ms": 26.0633,
+        "p50_ms": 25.3358,
+        "p95_ms": 28.3369,
+        "p99_ms": 28.3812,
+        "min_ms": 23.9406,
+        "max_ms": 28.3923
+      },
+      "batch_total_ms": {
+        "n": 5,
+        "mean_ms": 3.7005,
+        "p50_ms": 3.361,
+        "p95_ms": 4.8423,
+        "p99_ms": 4.9963,
+        "min_ms": 2.9071,
+        "max_ms": 5.0348
+      },
+      "speedup_p50_x": 7.54,
+      "speedup_p95_x": 5.85
+    },
+    "32": {
+      "single_total_ms": {
+        "n": 5,
+        "mean_ms": 107.7495,
+        "p50_ms": 106.682,
+        "p95_ms": 114.0057,
+        "p99_ms": 114.7662,
+        "min_ms": 103.2063,
+        "max_ms": 114.9563
+      },
+      "batch_total_ms": {
+        "n": 5,
+        "mean_ms": 11.2419,
+        "p50_ms": 10.6868,
+        "p95_ms": 12.7347,
+        "p99_ms": 12.7527,
+        "min_ms": 9.6542,
+        "max_ms": 12.7572
+      },
+      "speedup_p50_x": 9.98,
+      "speedup_p95_x": 8.95
+    },
+    "64": {
+      "single_total_ms": {
+        "n": 5,
+        "mean_ms": 233.689,
+        "p50_ms": 237.2448,
+        "p95_ms": 244.8751,
+        "p99_ms": 246.2353,
+        "min_ms": 216.1204,
+        "max_ms": 246.5753
+      },
+      "batch_total_ms": {
+        "n": 5,
+        "mean_ms": 23.6451,
+        "p50_ms": 23.0166,
+        "p95_ms": 26.5086,
+        "p99_ms": 26.986,
+        "min_ms": 21.0596,
+        "max_ms": 27.1053
+      },
+      "speedup_p50_x": 10.31,
+      "speedup_p95_x": 9.24
+    }
+  },
+  "notes": [
+    "旧实现每请求重建用户集、重算全量评分矩阵、重建物品字典，并用 R[i,j]>0 过滤（反而保留已交互、丢失未交互候选）。最终 app/main.py 启动时预计算每用户未交互候选，R[i,j]==0 过滤；因此返回内容会按预期改变，legacy_vs_final_changed_users 非 0 不是功能回归。",
+    "同一 app/TestClient 下基线与优化后的 HTTP 差异仍包含共享框架开销；/ping 的 P50/P95 在本机约为 2-5ms，HTTP 冷请求绝对收益受其限制；直接函数调用更能反映算法/缓存本身收益。",
+    "优化后接口仍保持 GET /api/recommend 的 JSON list 契约；新增 POST /api/recommend_batch，返回 {user_id: [items]}。",
+    "LLM 为默认 mock；接真实远程 LLM 时 explain 耗时占比会显著上升，解释缓存更关键。",
+    "样本为进程内本机测量，非线上并发压测；批量接口为串行解释生成，未加线程/LLM 并发。"
+  ]
+}
