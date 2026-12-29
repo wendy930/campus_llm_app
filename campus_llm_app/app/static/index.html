@@ -24,6 +24,10 @@ button.ghost{background:transparent;border:1px solid var(--line);color:var(--fg)
 .card .m{font-size:12px;color:var(--dim)}
 .card .r{font-size:13px;margin-top:8px;color:#cfd6e2;border-left:2px solid var(--acc);padding-left:8px}
 .card .reason-label{color:#8fb6ff;font-weight:600}
+.card .fact{margin-top:8px;padding-top:7px;border-top:1px dashed var(--line);font-size:12px;line-height:1.65;color:var(--dim)}
+.card .fact ul{margin:4px 0 0;padding-left:18px}
+.card .fact li{margin:2px 0}
+.card .fact strong{color:#b8c5d6;font-weight:600}
 table{width:100%;border-collapse:collapse;font-size:13px}
 th,td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--line)}
 th{color:var(--dim);font-weight:600}
@@ -45,7 +49,7 @@ th{color:var(--dim);font-weight:600}
   <section>
     <h2>身份</h2>
     <div class="row">
-      <input id="uid" value="u0320" placeholder="用户编号，如 u0320"/>
+      <input id="uid" value="u0020" placeholder="用户编号，如 u0020"/>
       <button onclick="login()">进入社群</button>
       <span class="muted" id="who"></span>
     </div>
@@ -65,7 +69,7 @@ th{color:var(--dim);font-weight:600}
     <div class="row" style="margin-bottom:12px">
       <select id="k"><option>5</option><option selected>10</option><option>20</option></select>
       <button onclick="rec()">刷新推荐</button>
-      <span class="muted">每条推荐附推荐理由；审核结果与记录展示原文证据</span>
+      <span class="muted">每条推荐附推荐理由与可核验依据；审核结果与记录展示原文证据</span>
     </div>
     <div class="cards" id="recs"></div>
   </section>
@@ -79,11 +83,26 @@ th{color:var(--dim);font-weight:600}
 <script>
 const $=s=>document.querySelector(s);
 function esc(v){return String(v==null?'':v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+function fmt(v,d=4){const n=Number(v);return Number.isFinite(n)?n.toFixed(d):esc(v);}
+function reasonEvidenceHtml(e){
+  if(!e||!e.type)return '';
+  if(e.type==='itemknn_contributions'){
+    const rows=(e.contributors||[]).map(c=>`<li>历史交互《${esc(c.title)}》（${esc(c.category)}）：相似度 ${fmt(c.similarity)}，贡献 ${fmt(c.contribution)} 分（占 ${fmt(c.share*100,2)}%）</li>`).join('');
+    return `<div class="fact"><strong>可核验依据：</strong>历史交互 ${esc(e.user_history_count)} 条，其中 ${esc(e.positive_contributor_count)} 条产生正贡献，合计贡献 ${fmt(e.total_score)} 分；下列 ${esc((e.contributors||[]).length)} 项贡献最高，合计占 ${fmt(e.top_contributors_share*100,2)}%。<ul>${rows}</ul></div>`;
+  }
+  if(e.type==='cold_start_exploration'){
+    return `<div class="fact"><strong>可核验依据：</strong>历史交互 ${esc(e.user_history_count)} 条，暂无个性化匹配；本条按默认候选顺序探索推荐。该内容全站交互 ${esc(e.item_interaction_count)} 次，仅作热度参考，不是排序依据。</div>`;
+  }
+  if(e.type==='no_positive_similarity_evidence'){
+    return `<div class="fact"><strong>可核验依据：</strong>历史交互 ${esc(e.user_history_count)} 条，其中 0 条与本内容产生正相似度贡献；本条为补充探索候选。</div>`;
+  }
+  return '';
+}
 async function api(u,o){const r=await fetch(u,o);if(!r.ok)throw new Error((await r.json()).detail||r.status);return r.json();}
 async function stats(){const s=await api('/api/stats');$('#stat').textContent=`${s.users} 用户 · ${s.items} 内容 · ${s.interactions} 交互 · ${s.llm_model}`;}
 async function login(){const uid=$('#uid').value.trim();try{const r=await api('/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({user_id:uid})});$('#who').textContent='当前：'+r.name;rec();}catch(e){alert(e.message);}}
 async function publish(){const t=$('#txt').value.trim();if(!t)return;try{const r=await api('/api/publish',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text:t})});const a=r.audit||{};const degraded=a.degraded?' <span class="tag degraded" title="真实后端不可用或输出不合法，已回退离线规则">离线降级</span>':'';$('#auditBox').innerHTML=`<div><strong>审核结果：</strong><span class="tag ${esc(a.label)}">${esc(a.label)}</span> · 置信度 ${esc(a.confidence)}${degraded} · ${r.published?'已发布':'已拦截'}</div><div class="evidence"><strong>审核证据：</strong>「${esc(a.evidence||'（空）')}」</div>`;$('#txt').value='';logs();}catch(e){alert(e.message);}}
-async function rec(){const uid=$('#uid').value.trim(),k=$('#k').value;try{const list=await api(`/api/recommend?user_id=${uid}&k=${k}`);$('#recs').innerHTML=list.length?list.map(x=>`<div class="card"><div class="t">${esc(x.title)}</div><div class="m">${esc(x.category)} · 推荐分数 ${esc(x.score)}</div><div class="r"><span class="reason-label">推荐理由：</span>${esc(x.reason)}</div></div>`).join(''):'<div class="muted">暂无可推荐的新内容</div>';}catch(e){$('#recs').innerHTML=`<div class="muted">${esc(e.message)}</div>`;}}
+async function rec(){const uid=$('#uid').value.trim(),k=$('#k').value;try{const list=await api(`/api/recommend?user_id=${uid}&k=${k}`);$('#recs').innerHTML=list.length?list.map(x=>`<div class="card"><div class="t">${esc(x.title)}</div><div class="m">${esc(x.category)} · 推荐分数 ${esc(x.score)}</div><div class="r"><span class="reason-label">推荐理由：</span>${esc(x.reason)}</div>${reasonEvidenceHtml(x.reason_evidence)}</div>`).join(''):'<div class="muted">暂无可推荐的新内容</div>';}catch(e){$('#recs').innerHTML=`<div class="muted">${esc(e.message)}</div>`;}}
 async function logs(){const l=await api('/api/audit?limit=15');$('#logs').innerHTML=l.slice().reverse().map(x=>`<tr><td>${esc(x.text.slice(0,26))}${x.text.length>26?'…':''}</td><td><span class="tag ${esc(x.label)}">${esc(x.label)}</span></td><td>${esc(x.confidence)}</td><td class="muted">${esc(x.evidence||'（空）')}</td><td>${x.degraded?'<span class="tag degraded">离线降级</span>':'<span class="tag normal">正常</span>'}</td></tr>`).join('');}
 stats();logs();setInterval(stats,15000);
 </script>

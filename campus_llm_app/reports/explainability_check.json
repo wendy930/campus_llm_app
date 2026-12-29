@@ -1,0 +1,127 @@
+{
+  "meta": {
+    "command": "python scripts/check_explainability.py",
+    "seed": 20260101,
+    "k": 10,
+    "llm_backend": "mock",
+    "model": "ItemKNN(topk=30) + local grounded explanation (mock backend)",
+    "formula": "score(i,j) = sum_k R[i,k] * S_eff[k,j]; evidence reports top-3 positive contributions"
+  },
+  "summary": {
+    "recommendations_checked": 3079,
+    "users_total": 320,
+    "users_with_recommendations": 310,
+    "empty_recommendation_users": [
+      "u0001",
+      "u0002",
+      "u0003",
+      "u0004",
+      "u0005",
+      "u0006",
+      "u0007",
+      "u0009",
+      "u0011",
+      "u0014"
+    ],
+    "reason_anchor_pass": 3079,
+    "reason_anchor_fail": 0,
+    "reason_anchor_pass_rate": 1.0,
+    "unique_reasons": 3079,
+    "rows_by_evidence_type": {
+      "cold_start_exploration": 10,
+      "itemknn_contributions": 3069
+    },
+    "personalized_contributor_rows_checked": 9081,
+    "contribution_value_mismatches": 0,
+    "history_or_anchor_mismatches": 0,
+    "mean_top3_contribution_share": 0.4194,
+    "max_top3_contribution_share": 1.0
+  },
+  "checks": {
+    "all_reasons_pass_anchor_validation": true,
+    "all_contributions_are_actual_history_items": true,
+    "all_similarity_and_contribution_values_recomputed": true,
+    "cold_start_is_marked_as_nonpersonalized_exploration": true
+  },
+  "examples": {
+    "u0020": {
+      "item_id": "i0042",
+      "title": "内容42",
+      "score": 12.8098,
+      "reason": "为你推荐《内容42》：你曾交互的32条内容中，有28条对本推荐产生正贡献，合计贡献12.8098分。贡献靠前的是《内容7》（相似度0.6528，贡献0.6528）；《内容12》（相似度0.6488，贡献0.6488）；《内容17》（相似度0.6101，贡献0.6101）。",
+      "reason_evidence": {
+        "type": "itemknn_contributions",
+        "method": "ItemKNN cosine similarity * implicit interaction (top-k masked)",
+        "top_k": 30,
+        "user_history_count": 32,
+        "recommended_item": {
+          "item_id": "i0042",
+          "title": "内容42",
+          "category": "社团活动"
+        },
+        "positive_contributor_count": 28,
+        "total_score": 12.8098,
+        "item_interaction_count": 72,
+        "contributors": [
+          {
+            "item_id": "i0007",
+            "title": "内容7",
+            "category": "社团活动",
+            "similarity": 0.6528,
+            "contribution": 0.6528,
+            "share": 0.051
+          },
+          {
+            "item_id": "i0012",
+            "title": "内容12",
+            "category": "社团活动",
+            "similarity": 0.6488,
+            "contribution": 0.6488,
+            "share": 0.0507
+          },
+          {
+            "item_id": "i0017",
+            "title": "内容17",
+            "category": "社团活动",
+            "similarity": 0.6101,
+            "contribution": 0.6101,
+            "share": 0.0476
+          }
+        ],
+        "top_contributors_share": 0.1492,
+        "other_positive_contribution": 10.8981,
+        "personalized": true
+      }
+    },
+    "u0320": {
+      "item_id": "i0060",
+      "title": "内容60",
+      "score": 0.0,
+      "reason": "为你推荐《内容60》：你暂无历史交互记录，暂无法计算个性化相似度；本条为系统按默认候选顺序提供的探索内容（该内容全站共有105次交互，仅作热度参考，不作为本条排序依据）。",
+      "reason_evidence": {
+        "type": "cold_start_exploration",
+        "method": "ItemKNN cosine similarity * implicit interaction (top-k masked)",
+        "top_k": 30,
+        "user_history_count": 0,
+        "recommended_item": {
+          "item_id": "i0060",
+          "title": "内容60",
+          "category": "讲座信息"
+        },
+        "positive_contributor_count": 0,
+        "total_score": 0.0,
+        "item_interaction_count": 105,
+        "contributors": [],
+        "top_contributors_share": 0.0,
+        "other_positive_contribution": 0.0,
+        "personalized": false,
+        "ranking_basis": "default_zero_score_candidate_order"
+      }
+    }
+  },
+  "failures": {
+    "validation": [],
+    "evidence": [],
+    "contribution": []
+  }
+}

@@ -20,6 +20,7 @@ sys.path.insert(0, os.path.dirname(__file__))
 import data as D  # noqa: E402
 import llm_client  # noqa: E402
 import recommend as RC  # noqa: E402
+import recommend_explainer as RE  # noqa: E402
 
 BASE = os.path.join(os.path.dirname(__file__), "..")
 DATA = D.load_all(os.path.join(BASE, "data"))
@@ -33,6 +34,7 @@ USERS = {u["user_id"] for u in DATA["users"]}
 ITEMS_BY_ID = {it["item_id"]: it for it in DATA["items"]}
 CACHE_MAX = 2000
 EXPLAIN_CACHE_MAX = 10000
+PRECOMPUTE_EVIDENCE_LIMIT = 20
 
 app = FastAPI(title="Campus Rec & Moderation")
 app.mount("/static", StaticFiles(directory=os.path.join(BASE, "app", "static")), name="static")
@@ -42,6 +44,8 @@ ENGINE = {
     "cache": OrderedDict(),
     "explain_cache": OrderedDict(),
     "S": None,
+    "evidence_sim": None,
+    "evidence_cache": {},
     "candidates": None,
     "audit": [],
 }
@@ -72,13 +76,27 @@ def _warm():
     t0 = time.time()
     rec = RC.ItemKNN(topk=30).fit(R)
     S = rec.score(R)
+    evidence_sim = RE.effective_similarity(rec, N_I)
     max_k = N_I
     candidates = []
     for i in range(N_U):
         order = np.argsort(S[i])[::-1]
         candidates.append([int(j) for j in order if R[i, j] == 0][:max_k])
+    # 证据只依赖静态交互矩阵、模型相似度与物品元数据：启动时按 UI 最大 K=20
+    # 批量预计算；更大的 k 或未来动态数据在请求时按需补齐，不改变缓存语义。
+    evidence_cache = {}
+    for i, cand in enumerate(candidates):
+        selected = cand[:PRECOMPUTE_EVIDENCE_LIMIT]
+        if selected:
+            evidence_list = RE.build_reason_evidence_batch(
+                i, selected, R, evidence_sim, DATA["items"],
+                top_n=RE.DEFAULT_TOP_CONTRIBUTORS, top_k=rec.topk,
+                scores=[float(S[i, j]) for j in selected])
+            evidence_cache[f"u{i + 1:04d}"] = dict(zip(selected, evidence_list))
     ENGINE["rec"] = rec
     ENGINE["S"] = S
+    ENGINE["evidence_sim"] = evidence_sim
+    ENGINE["evidence_cache"] = evidence_cache
     ENGINE["candidates"] = candidates
     clear_caches()
     ENGINE["warm_sec"] = round(time.time() - t0, 2)
@@ -98,23 +116,45 @@ def _recommend_body(user_id, k):
         return body
     i = int(user_id[1:]) - 1
     S = ENGINE["S"]
-    out = []
-    for j in ENGINE["candidates"][i][:k]:
+    S_eff = ENGINE["evidence_sim"]
+    candidates = ENGINE["candidates"][i][:k]
+    resolved = {}
+    misses = []
+    for j in candidates:
         it = ITEMS_BY_ID[f"i{j + 1:04d}"]
         ekey = (user_id, it["item_id"])
-        reason = _cache_get(ENGINE["explain_cache"], ekey)
-        if reason is None:
-            reason = ENGINE["llm"].explain(
-                user_id, it["title"],
-                f"与你关注方向相近的《{it['category']}》内容")
-            _cache_put(ENGINE["explain_cache"], ekey, reason,
-                       EXPLAIN_CACHE_MAX)
+        cached = _cache_get(ENGINE["explain_cache"], ekey)
+        if cached is not None:
+            resolved[j] = cached
+        else:
+            misses.append((j, it, ekey))
+    if misses:
+        evidence_by_item = ENGINE["evidence_cache"].setdefault(user_id, {})
+        missing_evidence = [j for j, _, _ in misses if j not in evidence_by_item]
+        if missing_evidence:
+            computed = RE.build_reason_evidence_batch(
+                i, missing_evidence, R, S_eff, DATA["items"],
+                top_n=RE.DEFAULT_TOP_CONTRIBUTORS, top_k=ENGINE["rec"].topk,
+                scores=[float(S[i, j]) for j in missing_evidence])
+            evidence_by_item.update(zip(missing_evidence, computed))
+        for j, it, ekey in misses:
+            evidence = evidence_by_item[j]
+            draft = RE.compose_reason(it["title"], evidence)
+            reason = ENGINE["llm"].explain(user_id, it["title"], draft, evidence=evidence)
+            cached = {"reason": reason, "reason_evidence": evidence}
+            _cache_put(ENGINE["explain_cache"], ekey, cached, EXPLAIN_CACHE_MAX)
+            resolved[j] = cached
+    out = []
+    for j in candidates:
+        it = ITEMS_BY_ID[f"i{j + 1:04d}"]
+        cached = resolved[j]
         out.append({
             "item_id": it["item_id"],
             "title": it["title"],
             "category": it["category"],
             "score": round(float(S[i, j]), 4),
-            "reason": reason,
+            "reason": cached["reason"],
+            "reason_evidence": cached["reason_evidence"],
         })
     body = json.dumps(out, ensure_ascii=False).encode("utf-8")
     _cache_put(ENGINE["cache"], ck, body, CACHE_MAX)

@@ -127,14 +127,15 @@ mock 对一个被判定为 normal 的善意文本返回如下结构（示例来�
 
 改造前后指标：reports/llm.json 与 reports/llm.md 记录 Accuracy 0.8250、Macro-F1 0.8091 与基线持平；证据可回溯由 96/200（48%）提升至 200/200（100%）。评测脚本为 python ml/train.py --llm，固定使用 data/texts.csv 前 200 条。
 
-### 4.3 `LLMClient.explain(user_id, item_title, reason)`
+### 4.3 `LLMClient.explain(user_id, item_title, reason, evidence=None)`
 
-- **入参**：`user_id: str`（如 `u0001`）、`item_title: str`（被推荐内容标题）、`reason: str`（推荐依据）。
-- **返回**：`str`，一句面向用户的中文推荐理由，不是 JSON。
-- **提示词约束**：系统提示要求“用一句中文说明推荐理由，不超过 40 字，不要编造事实”；`max_tokens=64`。真实模型是否严格满足字数/事实约束当前没有后置校验。
-- **`mock` 行为**：从用户消息的 `依据: ` 后提取 `reason`，返回 `因为你关注{reason}，所以为你推荐。`；提取不到时使用 `相关内容`。例如 `reason="与你关注方向相近的《讲座信息》内容"` 时，实际返回 `因为你关注与你关注方向相近的《讲座信息》内容，所以为你推荐。`。
-- **重试与降级**：`explain` 复用 `chat`，因此真实后端传输失败时会执行与审核相同的传输重试与 mock 回退，但返回值仍是字符串，不携带降级元数据；调用方可读取 `client.last_chat_meta`。其固定模板与无事实校验的局限仍在，本次未将其作为审核结构化改造范围。
-- **名称约定**：推荐接口每条结果中的字段名保持 `reason`，其值为本方法返回的字符串。`explain` 自身的 `reason` 入参表示“推荐依据”，并非最终展示文本。
+- **入参**：`user_id: str`、`item_title: str`、`reason: str`（推荐依据草稿）；可选 `evidence: dict` 为 `recommend_explainer.build_reason_evidence` 生成的结构化可核验证据。在线推荐接口始终传入 `evidence`。
+- **返回**：`str`，面向用户的中文推荐理由文本，不是 JSON；每条推荐的结构化证据由接口的 `reason_evidence` 字段单独返回。
+- **带证据的正式路径**：`mock` 直接根据证据调用确定性生成函数 `compose_reason`，输出包含推荐内容标题、真实历史来源标题、相似度、贡献分与合计分的正式理由。真实后端仅允许依据给定证据改写，要求原样保留所有标题与四位小数数值、总字数不超过 `MAX_REASON_CHARS=260`；返回文本通过 `validate_reason` 的标题/计数/数值锚点校验才接受。
+- **后置校验与回退**：真实模型输出若是空文本、超长、缺标题、改写错数值或编造来源，将被拒绝并回退为确定性证据表述；真实后端不可用时同样回退。最终落库或展示的 `reason` 始终通过证据锚点校验，调用详情记录在 `client.last_explain_meta`（是否接受模型输出、是否回退、是否后端降级及校验说明）。
+- **重试与降级**：带证据路径复用 `chat` 的传输重试与离线回退；返回值仍是字符串，不携带审核元数据，可读取 `last_chat_meta` 与 `last_explain_meta`。
+- **兼容路径**：`evidence=None` 时保留旧版通用改写行为，仅供历史调用兼容，标记 `last_explain_meta.validation="legacy_call_without_evidence"`；该路径不用于线上推荐，也不声明已完成事实验证。
+- **名称约定**：推荐接口每条结果中的字段名保持 `reason`，其值为本方法返回的字符串；新增的结构化依据放在兼容字段 `reason_evidence`，不把 `reason` 改成对象。
 
 ### 4.4 异常处理、重试与降级（改造后）
 
@@ -153,9 +154,9 @@ mock 对一个被判定为 normal 的善意文本返回如下结构（示例来�
 
 | 区块 | 控件 / DOM | 前端行为 | 调用接口 | 展示字段与当前限制 |
 |---|---|---|---|---|
-| 身份（登录） | 输入框 `#uid`（默认 `u0320`）、“进入社群”按钮、`#who` | `login()`：成功后显示“当前：{name}”并自动触发一次 `rec()`；失败 `alert(detail)` | `POST /api/login` | 请求/返回 `user_id / name`。没有密码、Cookie、Token 或服务端会话；仅用于选择已有用户，推荐接口不要求先调用登录。默认改用仍有未交互余量的 `u0320`，避免全交互用户 `u0001` 初始显示空推荐 |
+| 身份（登录） | 输入框 `#uid`（默认 `u0020`）、“进入社群”按钮、`#who` | `login()`：成功后显示“当前：{name}”并自动触发一次 `rec()`；失败 `alert(detail)` | `POST /api/login` | 请求/返回 `user_id / name`。没有密码、Cookie、Token 或服务端会话；默认演示用户为有 32 条历史交互、28 个未交互候选的 `u0020`，用于展示个性化可核验理由；冷启动可改填 `u0320` |
 | 发布内容 | 输入框 `#txt`、“发布”按钮、结果区 `#auditBox`（`aria-live=polite`） | `publish()`：前端先去首尾空白，提交后分别展示“审核结果”和“审核证据”，显示置信度、已发布/已拦截；`degraded=true` 时显示“离线降级”徽标，清空输入框并刷新审核记录；失败 `alert(detail)` | `POST /api/publish` | 提交 `{text}`；读取 `audit.label / audit.confidence / audit.evidence / audit.degraded / audit.degrade_reason / audit.attempts / published`。明确显示“审核证据：「…」”，`normal` 也展示原文证据；`normal` 才显示“已发布”，其他显示“已拦截” |
-| 推荐流 | `#k` 下拉（`5 / 10 / 20`，默认 `10`）、“刷新推荐”按钮、卡片容器 `#recs` | `rec()`：登录成功后自动调用，也可手动刷新；逐条渲染卡片；出错在卡片区显示 `detail` 或状态码 | `GET /api/recommend?user_id={uid}&k={k}` | 每张卡片明确显示标题、类别、推荐分数和“推荐理由：{reason}”；`item_id` 在数据中但未显示。接口失败时显示错误文本，空列表显示“暂无可推荐的新内容” |
+| 推荐流 | `#k` 下拉（`5 / 10 / 20`，默认 `10`）、“刷新推荐”按钮、卡片容器 `#recs` | `rec()`：登录成功后自动调用，也可手动刷新；逐条渲染卡片；出错在卡片区显示 `detail` 或状态码 | `GET /api/recommend?user_id={uid}&k={k}` | 每张卡片显示标题、类别、推荐分数、“推荐理由：{reason}”；`reasonEvidenceHtml(reason_evidence)` 进一步列出“可核验依据”：历史交互数、正贡献条数、合计贡献分及贡献最高的来源物品、相似度、贡献与占比。冷启动/无正贡献显示诚实探索说明；动态证据文本经 `esc()` 转义。接口失败时显示错误文本，空列表显示“暂无可推荐的新内容” |
 | 审核记录 | 表格 `#logs`，列为 内容 / 标签 / 置信度 / 审核证据 / 审核状态 | 页面加载执行 `logs()`，每次发布成功后也执行；取到列表后 `.reverse()`，最新记录显示在最上方 | `GET /api/audit?limit=15` | 每行显示 `text` 的前 26 个字符（超出加省略号）、`label` 标签、`confidence`、`evidence`；`degraded=true` 显示“离线降级”，否则显示“正常”。记录只存在服务进程内存，重启后为空 |
 | 顶栏状态（非独立页面） | `#stat` | 加载时 `stats()`，之后每 15 秒刷新 | `GET /api/stats` | 实际只显示 `users / items / interactions / llm_model`；接口还返回 `llm_backend / warm_sec / cache_size / explain_cache_size`，页面暂未显示 |
 
@@ -166,16 +167,18 @@ mock 对一个被判定为 normal 的善意文本返回如下结构（示例来�
 | `GET /` | 无 | `200`，`text/html`，返回 `app/static/index.html` | `/static` 挂载静态目录；页面样式与脚本均内联在 HTML |
 | `POST /api/login` | JSON：`{"user_id":"u0001"}` | `{"user_id":"u0001","name":"用户0001"}` | 用户须存在于 `data/users.csv`；否则 `404 {"detail":"user not found"}`，缺字段按空字符串处理同样失败 |
 | `POST /api/publish` | JSON：`{"text":"..."}` | `{"audit":{"label":...,"confidence":...,"evidence":...,"degraded":bool,"degrade_reason":str或null,"attempts":int},"published":true 或 false}` | 服务端先 `strip()`；去除空白后长度 `<4` 返回 `400 {"detail":"text too short"}`；`published = (audit.label == "normal")`。每次成功调用都会追加审核记录，不论是否发布；审核元数据随 `audit` 一并返回并入库内存记录 |
-| `GET /api/recommend` | Query：`user_id`（必填）、`k`（可选整数，默认 `10`） | `[{item_id,title,category,score,reason}, ...]`，最多 `k` 条 | 用户不存在 `404 {"detail":"user not found"}`；缺 `user_id` 或 `k` 非整数等由 FastAPI 返回 `422`。单条接口未显式校验 `k` 的范围；候选已排除交互矩阵 `R` 中 `R[i, j] > 0` 的内容，`score` 为 ItemKNN 原始分数四舍五入到 4 位小数 |
+| `GET /api/recommend` | Query：`user_id`（必填）、`k`（可选整数，默认 `10`） | `[{item_id,title,category,score,reason,reason_evidence}, ...]`，最多 `k` 条 | 原有六个字段名称与含义不变，新增 `reason_evidence` 结构化依据。用户不存在 `404 {"detail":"user not found"}`；缺 `user_id` 或 `k` 非整数等由 FastAPI 返回 `422`。单条接口未显式校验 `k` 的范围；候选已排除交互矩阵 `R` 中 `R[i, j] > 0` 的内容，`score` 为 ItemKNN 原始分数四舍五入到 4 位小数 |
 | `POST /api/recommend_batch` | JSON：`{"user_ids":["u0001","u0002"],"k":10}` | `{"u0001":[...],"u0002":[...]}`，每个值为与单条推荐相同的对象数组 | `user_ids` 必须是长度 1–100 的非空列表，否则 `400 {"detail":"user_ids must be a non-empty list (<=100)"}`；`k` 必须能转为整数且 `>=1`，否则 `400 {"detail":"k must be an integer"}` 或 `{"detail":"k must be >= 1"}`；任一用户不存在返回 `404 {"detail":"user not found: <user_id>"}`；重复 `user_id` 只返回一次，结果按首次出现顺序排列 |
 | `GET /api/audit` | Query：`limit`（整数，默认 `20`；前端传 `15`） | `[{text,label,confidence,evidence,degraded,degrade_reason,attempts}, ...]` | 返回 `ENGINE["audit"][-limit:]`：按发布先后追加，切片内由旧到新；前端再反转为新到旧。仅内存保存，无分页/持久化；`limit` 无范围校验 |
 | `GET /api/stats` | 无 | `{"users":int,"items":int,"interactions":int,"llm_backend":str,"llm_model":str,"warm_sec":number 或 null,"cache_size":int,"explain_cache_size":int}` | 数据规模与后端字段沿用原有响应，实测 `users=320, items=60, interactions=5290, llm_backend="mock", llm_model="Qwen2.5-7B-Instruct"`；`warm_sec` 为启动预热秒数，`cache_size` 为推荐结果缓存当前键数，`explain_cache_size` 为解释缓存当前键数 |
 
-`/api/audit` 的记录由 `/api/publish` 写入：后端保存 `{"text": text, **res}`，其中 `res` 是 `moderate(text)` 的返回对象，所以字段为 `text / label / confidence / evidence / degraded / degrade_reason / attempts`。`/api/recommend` 的 `reason` 目前来自固定模板 `与你关注方向相近的《{category}》内容`，再交由 `explain` 生成展示文本；当前理由并非由推荐分数、交互记录或相似邻居等可核验证据逐项生成，界面中的“推荐理由”标签仅如实展示该字符串，不代表已完成个性化事实核验。
+`/api/audit` 的记录由 `/api/publish` 写入：后端保存 `{"text": text, **res}`，其中 `res` 是 `moderate(text)` 的返回对象，所以字段为 `text / label / confidence / evidence / degraded / degrade_reason / attempts`。
 
-前端 `esc()` 对所有插入 `innerHTML` 的动态文本（用户发布内容、证据、标签状态、类别与错误消息等）执行 HTML 转义，避免把原文证据或用户输入当作可执行标记。界面仅使用既有接口，未修改 `/api/recommend` 的字段契约；`u0320, k=5` 实测可展示 5 张带 `reason` 的卡片，`u0001` 因全部内容已交互而显示空态。
+`/api/recommend` 的推荐理由已改为真实证据驱动：预计算阶段保存与 ItemKNN 打分一致的 top-k 截断相似度矩阵 `ENGINE["evidence_sim"]`；对用户 i 与推荐 j，计算 `contribution(i,k,j)=R[i,k]*S_eff[k,j]`，其总和等于推荐分数。`reason` 明确写出推荐标题、历史交互数、正贡献条数、合计贡献分及贡献最高的来源物品标题、相似度与贡献；`reason_evidence` 返回对应结构化明细（贡献来源 `item_id/title/category`、`similarity/contribution/share`、top-3 合计占比、其余正贡献、方法、top_k 等）。冷启动 `u0320` 诚实标记 `cold_start_exploration`，只说明默认候选顺序并以全站交互数作参考，不伪造个性化依据。完整定义、样例与全量核验见 `docs/recommend_explainability.md` 和 `reports/explainability_check.md`。
 
-推荐接口的性能优化现状：启动预热阶段拟合 ItemKNN，预计算完整评分矩阵 `S` 与各用户按 `R[i, j] == 0` 过滤并排序后的候选列表；推荐结果缓存 `ENGINE["cache"]` 为有界 LRU，按 `user_id:k` 保存序列化 JSON，默认最多 2000 项；解释缓存 `ENGINE["explain_cache"]` 按 `(user_id, item_id)` 保存理由文本，默认最多 10000 项。两者均在启动时清空，未实现基于数据更新的主动失效。`/api/recommend_batch` 复用同一内部流程逐个用户生成/读取结果，属于接口级批处理，不改变单条返回结构。
+前端 `esc()` 对所有插入 `innerHTML` 的动态文本（用户发布内容、证据、推荐理由、贡献来源标题、类别与错误消息等）执行 HTML 转义；数字统一由 `fmt()` 保留格式。`u0020, k=10` 实测返回 10 条不同推荐，每条理由与明细通过锚点校验；`u0320, k=5` 返回 5 条冷启动探索说明；`u0001` 因全部内容已交互而显示空态。
+
+推荐接口的性能现状：启动预热阶段拟合 ItemKNN，预计算完整评分矩阵 `S`、top-k 截断证据矩阵 `evidence_sim`、各用户按 `R[i, j] == 0` 过滤并排序后的候选列表，并批量预计算 UI 最大 `K=20` 范围的静态证据（`ENGINE["evidence_cache"]`）；更大的 `k` 首次出现时按需补齐。推荐结果缓存 `ENGINE["cache"]` 为有界 LRU，按 `user_id:k` 保存序列化 JSON，默认最多 2000 项；解释缓存 `ENGINE["explain_cache"]` 按 `(user_id, item_id)` 保存 `{reason, reason_evidence}`，默认最多 10000 项。两者均在启动时清空，未实现基于数据更新的主动失效。`/api/recommend_batch` 复用同一内部流程逐个用户生成/读取结果，返回相同的新对象结构。增加可核验证据计算与更长理由后已重新运行 `scripts/bench_recommend_p95.py`：审计参考实现不一致数仍为 0/320，最新冷/热 P95、批量加速与首次 `_warm` 预计算成本见 `reports/perf_recommend.md`。
 
 候选不足 `k` 条时返回实际数量，没有未交互候选时返回空数组。按同步后的代码实测：`u0001` 的交互记录覆盖全部 60 条内容，排除已交互内容后返回空数组，属于预期结果；无交互记录的 `u0320` 不再返回空列表，请求 `k=5` 可返回 5 条候选。
 
@@ -186,4 +189,4 @@ mock 对一个被判定为 normal 的善意文本返回如下结构（示例来�
 
 1. **推荐候选过滤 `R[i, j]`：确认 `== 0` 才符合“只保留未读候选”的设计意图，该约定已落实到同步后的实现。** `R` 是由交互日志构建的 0/1 隐式反馈矩阵，`R=1` 表示已交互，`R=0` 表示没有交互记录。早期基线在 `app/main.py` 使用 `R[i, j] > 0`，曾出现返回已交互内容、纯冷启动用户 `u0320` 返回空列表的问题；队友已在提交 `f9a9a02` 中修正为按 `R[i, j] == 0` 生成候选，并在启动预热阶段预计算候选列表。原“待修复缺陷”记录已随本次同步失效，接口约定保持为继续排除已交互内容。
 2. **`moderate` 的三个字段名保持稳定：`label / confidence / evidence`，现已增加兼容的降级元数据。** 当前返回在上述三项外仅新增 `degraded / degrade_reason / attempts`，未删除或重命名旧字段。`label` 仍为四类枚举；`confidence` 为有限数值且校验在 `[0,1]`；`evidence` 对任何非空文本都非空且能在原文逐字找到，`normal` 亦返回原文作为已审阅证据，仅空文本返回空字符串。ML 报告继续使用 `r["evidence"]` 非空且 `r["evidence"] in text` 的校验，改造后由 96/200 提升到 200/200，下游字段兼容。
-3. **推荐理由字段名保持 `reason`。** `/api/recommend` 每条对象继续使用 `item_id / title / category / score / reason`，前端继续渲染 `x.reason`；`reason` 保持为字符串，不改为对象或更名。后续若增加证据列表、命中原因等可解释性信息，应另行新增字段并保持向后兼容。
+3. **推荐理由字段名保持 `reason`，现已新增兼容的结构化证据字段。** `/api/recommend` 每条对象继续保留 `item_id / title / category / score / reason`，`reason` 仍为字符串，前端继续渲染 `x.reason`；新增 `reason_evidence` 承载可核验明细，不改变原有字段类型。当前理由由真实交互贡献生成并经过 `validate_reason` 锚点校验，详见 `docs/recommend_explainability.md`。
