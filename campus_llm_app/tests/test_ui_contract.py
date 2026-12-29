@@ -12,8 +12,9 @@ class FrontendExplainabilityContractTests(unittest.TestCase):
         cls.html = INDEX_HTML.read_text(encoding="utf-8")
 
     def test_default_demo_user_can_receive_recommendations(self):
-        self.assertIn('id="uid" value="u0320"', self.html)
+        self.assertIn('id="uid" value="u0020"', self.html)
         self.assertNotIn('id="uid" value="u0001"', self.html)
+        self.assertNotIn('id="uid" value="u0320"', self.html)
 
     def test_publish_result_displays_audit_evidence_and_degrade_marker(self):
         self.assertIn("审核证据：", self.html)
@@ -28,6 +29,17 @@ class FrontendExplainabilityContractTests(unittest.TestCase):
         self.assertNotIn("${x.reason}", self.html)
         self.assertIn("暂无可推荐的新内容", self.html)
 
+    def test_recommendation_card_displays_verifiable_evidence(self):
+        self.assertIn("reasonEvidenceHtml(x.reason_evidence)", self.html)
+        self.assertIn("可核验依据：", self.html)
+        self.assertIn("itemknn_contributions", self.html)
+        self.assertIn("cold_start_exploration", self.html)
+        self.assertIn("no_positive_similarity_evidence", self.html)
+        self.assertIn("fmt(c.similarity)", self.html)
+        self.assertIn("fmt(c.contribution)", self.html)
+        self.assertIn("esc(c.title)", self.html)
+        self.assertIn("esc(c.category)", self.html)
+
     def test_audit_table_displays_evidence_and_status(self):
         self.assertIn("<th>审核证据</th>", self.html)
         self.assertIn("<th>审核状态</th>", self.html)
@@ -36,7 +48,7 @@ class FrontendExplainabilityContractTests(unittest.TestCase):
 
     def test_dynamic_html_is_escaped(self):
         self.assertIn("function esc(v)", self.html)
-        for unsafe_interpolation in ("${x.title}", "${x.category}", "${a.label}", "${x.label}"):
+        for unsafe_interpolation in ("${x.title}", "${x.category}", "${a.label}", "${x.label}", "${c.title}", "${c.category}"):
             self.assertNotIn(unsafe_interpolation, self.html)
 
 
