@@ -93,24 +93,33 @@ LLMClient(backend=None, base_url=None, model=None, api_key=None)
 | `local` | `http://127.0.0.1:8000/v1` | `Qwen2.5-7B-Instruct` | 本地 vLLM 等 OpenAI 兼容服务 |
 | `ollama` | `http://127.0.0.1:11434/v1` | `qwen2.5:7b` | 本地 Ollama；模块顶部注释未列出，但 `PROFILES` 已包含该配置 |
 
-### 4.2 `LLMClient.moderate(text)`
+### 4.2 文本审核接口 LLMClient.moderate(text)
 
-- **入参**：`text: str`，待审核的原始文本。
-- **返回**：Python `dict`。在模型返回有效 JSON 的情况下，业务字段固定为 `label`、`confidence`、`evidence`，接口约定不更名、不嵌套。
+**接口说明**：对单条文本执行审核，并返回结构化的审核结果字典。
+
+**入参**
+
+- 名称：text。
+- 类型：str。
+- 含义：待审核的原始文本。
+
+**返回值**
+
+返回 Python 字典（dict）。在模型返回有效 JSON 的情况下，业务字段固定为 label、confidence、evidence 三项，接口约定不更名、不嵌套。
 
 | 字段 | 类型 | 接口约定 | 基线实际行为 |
 |---|---|---|---|
-| `label` | `str` | 四分类标签之一：`normal`、`ad`、`abuse`、`privacy` | `mock` 使用固定的内置关键词规则，按 `ad`（营销引流类）、`abuse`（言语攻击类）、`privacy`（隐私泄露类）的先后顺序匹配；命中某一类别后返回该类标签，三类均未命中时返回 `normal`。为避免文档中出现敏感词，本文不列举规则关键词原文 |
-| `confidence` | 数值（通常为 `float`） | 置信度，应在 `0.0–1.0` | `mock` 正常路径固定为 `0.62`；JSON 解析失败路径固定为 `0.0`；真实模型返回值当前没有范围或类型校验 |
-| `evidence` | `str` | 审核依据；非 `normal` 应为原文中可见的证据片段，`normal` 可为空字符串 | 由 `extract_evidence(text, label)` 生成：`normal` 返回 `""`；其他标签返回 `text[:12]`（原文前 12 个字符），不保证覆盖实际触发标签的关键词 |
+| label | str | 四分类标签之一：normal、ad、abuse、privacy | mock 使用固定的内置关键词规则，按 ad（营销引流类）、abuse（言语攻击类）、privacy（隐私泄露类）的先后顺序匹配；命中某一类别后返回该类标签，三类均未命中时返回 normal。为避免文档中出现敏感词，本文不列举规则关键词原文 |
+| confidence | 数值（通常为 float） | 置信度，应在 0.0–1.0 | mock 正常路径固定为 0.62；JSON 解析失败路径固定为 0.0；真实模型返回值当前没有范围或类型校验 |
+| evidence | str | 审核依据；非 normal 应为原文中可见的证据片段，normal 可为空字符串 | 由 extract_evidence(text, label) 生成：normal 返回空字符串；其他标签返回 text[:12]（原文前 12 个字符），不保证覆盖实际触发标签的关键词 |
 
-基线 `mock` 对一个被判定为 `normal` 的善意文本返回如下结构（示例仅用于说明字段，不代表真实审核记录）：
+基线 mock 对一个被判定为 normal 的善意文本返回如下结构（示例仅用于说明字段，不代表真实审核记录）：
 
 ```json
 {"label": "normal", "confidence": 0.62, "evidence": ""}
 ```
 
-基线处理流程如下：`moderate` 调用一次 `chat(messages)` 获取模型文本，截取第一个 `{` 到最后一个 `}` 后执行 `json.loads`；若解析异常，对象取值为 `{"label":"normal","confidence":0.0,"evidence":""}`。随后实现统一使用 `extract_evidence` 的返回值覆盖 `evidence` 字段。`reports/llm.json` 的 `evidence_in_text` 只统计 `evidence` 非空且为原文子串的样本，基线为 `96/200`。
+基线处理流程如下：moderate 调用一次 chat(messages) 获取模型文本，截取第一个左花括号到最后一个右花括号后执行 json.loads；若解析异常，对象取值为 label 为 normal、confidence 为 0.0、evidence 为空字符串。随后实现统一使用 extract_evidence 的返回值覆盖 evidence 字段。reports/llm.json 中的 evidence_in_text 只统计 evidence 非空且为原文子串的样本，基线为 96/200。
 
 ### 4.3 `LLMClient.explain(user_id, item_title, reason)`
 
